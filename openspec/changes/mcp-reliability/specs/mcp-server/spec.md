@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The stdio server answers before the budget is loaded
-The stdio entry SHALL connect its transport before it contacts the sync server or loads the budget, SHALL answer `initialize` within 2 seconds whatever the server or budget is doing, and SHALL load the budget in the background. Until the budget is loaded every tool except `get_sync_status` SHALL fail saying it is loading, with `retryable=true`, and change nothing. A failed load SHALL be retried without a restart, and the "loading" answer SHALL then carry the failure's category.
+The stdio entry SHALL answer `initialize` within 2 seconds, before it contacts the sync server, and load the budget in the background. Until loaded, every tool but `get_sync_status` SHALL fail saying so and change nothing: `retryable=true` during the first load; after a failed load, with that failure's category, retryable only for `unreachable` and `timeout` (and as "One writes instance per data directory" states). A failed load SHALL be retried without a restart.
 
 #### Scenario: A server that never answers
 - **GIVEN** the sync server accepts connections and never answers
@@ -28,12 +28,17 @@ Every entry SHALL offer `get_sync_status` (`budget:read`) with `loaded`, `last_s
 - **THEN** the call answers from the local copy without waiting for the sync
 
 ### Requirement: Every tool call is time-bounded
-Every tool call on every entry SHALL return within the call time bound: `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`, default 30, at least 1 and at most 30. Another value SHALL stop the start with fixed text. A call that reaches the bound SHALL fail with `category=timeout`.
+Every tool call on every entry SHALL return within the call time bound: `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`, default 30, at least 1 and at most 30. Another value SHALL stop the start with fixed text. A call that reaches the bound SHALL fail with `category=timeout`. A result that arrives later SHALL be discarded: at most one fixed line (tool name, call id, ok or failed) may record it. A later error SHALL be scrubbed of secrets.
 
 #### Scenario: A call during an outage
 - **GIVEN** the sync server accepts connections and never answers
 - **WHEN** a client calls `sync_budget`
 - **THEN** it returns within 30 seconds with `category=timeout retryable=true`
+
+#### Scenario: A late result
+- **GIVEN** a call that timed out
+- **WHEN** it later succeeds
+- **THEN** none of the result's data appears in stderr, the access record or any other output
 
 #### Scenario: A bound above the ceiling
 - **WHEN** the entry starts with the setting at 60
@@ -57,7 +62,7 @@ A failed tool call SHALL state `retryable=true` or `retryable=false` and, when t
 - **THEN** the failure carries `category=refused retryable=false` and the existing reason
 
 ### Requirement: A timed-out write is reported truthfully
-A write that has not appended its attempt line when the time bound is reached SHALL NOT write afterwards, and SHALL report that nothing changed, retryable. A write that has appended it SHALL report that its outcome is unknown, with its `write_id`, and SHALL NOT be reported retryable unless another requirement declares that call idempotent. Its outcome line SHALL be appended when the engine call settles.
+A write that has not appended its attempt line when the time bound is reached SHALL NOT write afterwards, and SHALL report that nothing changed, retryable. A write that has appended it SHALL report that its outcome is unknown, with its `write_id`. Its outcome line SHALL be appended when the engine call settles.
 
 #### Scenario: A write stuck before writing
 - **GIVEN** a write still waiting on a read when the bound is reached
@@ -69,6 +74,14 @@ A write that has not appended its attempt line when the time bound is reached SH
 - **WHEN** the call returns
 - **THEN** it says the outcome is unknown, `retryable=false`, and names the `write_id`
 
+### Requirement: A started write is not retryable
+A write that appended its attempt line and then failed or timed out, whatever the cause or category, SHALL be reported `retryable=false`, unless another requirement of this capability states that the failure is retryable.
+
+#### Scenario: The network fails after the write started
+- **GIVEN** the engine raises a network error after the attempt line of a `write_create_transactions` call whose rows have no `imported_id`
+- **WHEN** the call fails
+- **THEN** it says `category=unreachable retryable=false`
+
 ### Requirement: A timed-out write keeps the write lock
 The write lock SHALL be held until the engine call settles, not only until the caller is answered. A later write that cannot take it within its own bound SHALL be refused, retryable, with nothing changed.
 
@@ -76,6 +89,19 @@ The write lock SHALL be held until the engine call settles, not only until the c
 - **GIVEN** a timed-out write whose engine call is still running
 - **WHEN** a second write is called
 - **THEN** it is refused as retryable and writes nothing, and a write called after the first settles succeeds
+
+### Requirement: One writes instance per data directory
+The stdio `--writes` entry SHALL take an exclusive lock on its data directory before it opens the budget and hold it until the process ends; a lock left by a crashed process SHALL NOT block the next. While another process holds it, an instance SHALL open no budget, SHALL fail every tool but `get_sync_status` with `category=refused retryable=true`, and SHALL keep trying to take it.
+
+#### Scenario: A second instance
+- **GIVEN** one `--writes` process holds the data directory
+- **WHEN** a second one starts and a client calls a write tool on it
+- **THEN** it is refused as retryable, with no budget opened, no audit line and no change
+
+#### Scenario: The holder ends or crashes
+- **GIVEN** a second instance is waiting
+- **WHEN** the first process exits or is killed
+- **THEN** the second takes the lock, loads the budget and serves calls
 
 ## MODIFIED Requirements
 
@@ -104,4 +130,4 @@ The server SHALL read the sync server URL, sync id and budget encryption key fro
 #### Scenario: A failed sign-in
 - **GIVEN** `ACTUAL_PASSWORD` is wrong
 - **WHEN** the stdio server starts and a client calls a read tool
-- **THEN** the call fails with `category=refused`, stderr says "Could not sign in to the Actual server", and neither stderr nor any tool result contains the password or the encryption key
+- **THEN** the call fails with `category=refused retryable=false`, stderr says "Could not sign in to the Actual server", and neither stderr nor any tool result contains the password or the encryption key

@@ -31,7 +31,7 @@ An attempt still running after the call time bound is recorded as failed, so the
 
 ### D3. The time bound
 
-`ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`, both entries, default 30, 1 to 30; anything else stops the start. The wrapper races each call against it. JavaScript cannot cancel the engine call, so a call that times out keeps running and its late result or error goes to stderr only.
+`ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`, both entries, default 30, 1 to 30; anything else stops the start. The wrapper races each call against it. JavaScript cannot cancel the engine call, so a call that times out keeps running. Its late result is discarded, never serialized or logged: at most one fixed line with the tool name, call id and `ok` or `failed`. A late error is scrubbed of secrets, as errors are now. stderr is a log the client or host keeps.
 
 ### D4. Timed-out writes and the lock
 
@@ -43,7 +43,7 @@ The wrapper gives each call a small state: `expired`, and `writing` (the `write_
 - The lock is released only when the call settles, never by the deadline. Releasing it earlier would let a second write read a before value the first is still changing, and would let a resent batch check for duplicates before the original inserted them (sc-5748).
 - A write waiting for the lock is refused no later than its own deadline, `retryable=true`.
 
-`retryable=true` is never given to a started write by this change. sc-5748 adds the one exception.
+`retryable=true` is never given to a started write by this change, whether it timed out or failed for another cause. sc-5748 adds the one exception, for a timeout only.
 
 **Consistency with sc-4715.** A call that never settles still blocks later writes: each is refused, retryable, "nothing changed", and a restart clears it. Network hangs end by themselves (D2). Any fix in sc-4715 that frees the lock while the engine call can still apply would break the two guarantees above; ending the process is a way that does not.
 
@@ -56,7 +56,7 @@ Error text gains `category=<c> retryable=<true|false>` after the tool name; the 
 | Network failure, sync server 5xx | `unreachable` | true (writes: only before the attempt line) |
 | Engine reason `token-expired` or `unauthorized` | `session_expired` | false |
 | The time bound | `timeout` | D4 |
-| A `Refusal`, a rejected sign-in, any server rejection | `refused` | false, except "another write is still running" |
+| A `Refusal`, a rejected sign-in, any server rejection | `refused` | false, except "another write is still running" and a held data directory (D8) |
 
 An error that fits none (an engine bug) carries no category and `retryable=false`, rather than a wrong one. A started write is never `retryable=true`, whatever the category.
 
@@ -75,7 +75,20 @@ On a `production` label (after `ACTUAL_MCP_ALLOW_PRODUCTION=1`) stdio requires `
 
 The hosted entry keeps exiting on both. This guards the privilege of the token only; it does not make minting such a token for Kiro Crew allowed.
 
+### D8. One stdio writes process per data directory
+
+The write lock is per process, and every stdio `--writes` process uses `<base>-writes`. A resent create that reached a second process while the first was still inserting would pass the duplicate check and create every row twice; two engines on one SQLite file are unsafe anyway.
+
+The `--writes` entry takes an exclusive lock after the config and directory checks and before the guard and the load: an open `BEGIN EXCLUSIVE` transaction on `<dataDir>.lock` (mode 0600, beside the audit log), with Node's built-in `node:sqlite`. The operating system drops it when the process ends, however it ends, so there is no stale lock, PID file or cleanup. The build confirms `node:sqlite` on the pinned Node.
+
+A second instance stays up instead of exiting, so a scheduled job gets an answer it can act on: `initialize` works, `get_sync_status` shows `loaded` false, and every other tool answers `category=refused retryable=true` ("another copy of this server is using the budget"). It tries the lock every 5 s and loads once it gets it. It opens nothing and appends no audit line meanwhile.
+
+What a concurrent Kiro Crew job sees: Kiro Crew starts one copy per chat or cron job, so only the first running copy serves. Every other one is refused, retryable, until that process ends, which for a long-lived chat can be hours. A job should retry with a delay and report failure if it runs out. The read-only entry takes no lock and is unaffected. Several writers at once need one shared server, which is the hosted connector (sc-5775 bridges to it).
+
 ## Risks
 
 - A long legitimate write (a large undo or reconcile) now reports an unknown outcome after 30 s although it will finish. `list_writes` shows the result; chunking is sc-4743.
-- A sync that lands during a create can add another device's rows to the create's read-back. The hosted entry has this today; the stdio schedule makes it possible on stdio. Not fixed here (needs its own bug story).
+- A sync that lands during a create can add another device's rows to the create's read-back (sc-5795). The hosted entry has this today; the stdio schedule extends it to stdio. Undo then normally refuses, because the created count differs from the logged count. Not fixed here.
+- A write that syncs first (an undo, a create with `imported_id`) queued behind a hung background sync holds the write lock until Node's 300 s fetch timeout. Writes in that window are refused, retryable, nothing changed.
+- A long-lived `--writes` process keeps every other copy from writing or reading through `--writes` (D8).
+- The token's permission is checked at load only, as on the hosted entry: a user made ADMIN later is served until restart.

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The stdio MCP server never serves production with an administrator's token
-On a `production` host the stdio MCP entry SHALL sign in only with a session token file, refusing a password at start. It SHALL validate the token against the sync server before it signs in or loads the budget, and SHALL serve only when the token's user holds exactly the BASIC permission. Any other answer, or a rejected token, SHALL end it with fixed text that does not name the token. While the server cannot be reached it SHALL serve no budget data and try again.
+This is a refusal rule only: it permits no stdio production entry or production credential beyond what this capability otherwise allows, and `ACTUAL_MCP_ALLOW_PRODUCTION=1` is still required. On a `production` host stdio SHALL refuse a password and, before signing in, require a session token whose user is exactly BASIC. Any other answer SHALL end it with fixed text not naming the token. While the server is unreachable it SHALL serve no budget data and retry.
 
 #### Scenario: An administrator's token
 - **GIVEN** the stdio entry names a production host and the token belongs to an ADMIN user

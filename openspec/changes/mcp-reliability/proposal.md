@@ -11,6 +11,7 @@ Story sc-5739, in epic 1550. Ken (2026-11-28): reliability is the main pain poin
 - **Every call is bounded**, on both entries: at most 30 s, configurable downwards.
 - **Errors say why**: a `category` (`unreachable`, `session_expired`, `timeout`, `refused`) and `retryable`.
 - **Timed-out writes are honest.** A write that had not started writing is cancelled ("nothing changed"). One that had started reports an unknown outcome, never retryable, and keeps the write lock until it settles.
+- **One writes process.** A second stdio `--writes` process on the same data directory opens nothing and answers `refused`, retryable, until the first ends.
 - **stdio production guard.** On a production host stdio needs a session token whose user is exactly BASIC, as the hosted entry does.
 
 Mobile scope: none. MCP has no UI.
