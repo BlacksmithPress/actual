@@ -130,6 +130,7 @@ export function createServer(
           const grant = grantOf();
           const audited: AuditIdentity = {
             ...who,
+            client,
             scopes: grant.scopes,
             ...(grant.fingerprint ? { grant: grant.fingerprint } : {}),
           };

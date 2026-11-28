@@ -460,6 +460,54 @@ describe('List my writes', () => {
     expect(res.text).not.toMatch(/"notes"|"before"|"after"/);
   });
 
+  it("Another client's write under the same subject", async () => {
+    await start(1);
+    const [t] = await rows();
+    const connector = await h.connectAs('claude-connector');
+    const token = await h.connectAs('token:kiro');
+    const update = (notes: string) => ({ updates: [{ id: t.id, notes }] });
+
+    const theirs = (
+      await connector.call('write_update_transactions', update('connector'))
+    ).json.write_id;
+    expect((await token.call('list_writes')).json.writes).toEqual([]);
+    expect((await token.call('write_undo', { write_id: theirs })).text).toMatch(
+      UNDO_REFUSAL,
+    );
+    expect((await rows()).find(r => r.id === t.id)?.notes).toBe('connector');
+
+    const mine = (
+      await token.call('write_update_transactions', update('token'))
+    ).json.write_id;
+    expect(
+      (await connector.call('list_writes')).json.writes.map(
+        (w: Item) => w.write_id,
+      ),
+    ).toEqual([theirs]);
+    expect(
+      (await connector.call('write_undo', { write_id: mine })).text,
+    ).toMatch(UNDO_REFUSAL);
+    expect((await rows()).find(r => r.id === t.id)?.notes).toBe('token');
+
+    expect((await token.call('write_undo', { write_id: mine })).isError).toBe(
+      false,
+    );
+    expect((await rows()).find(r => r.id === t.id)?.notes).toBe('connector');
+    expect(lines().every(l => typeof l.client === 'string')).toBe(true);
+  });
+
+  it('A line from before the client was recorded', async () => {
+    await start(1);
+    plantWrite('old');
+    plantWrite('old-token', { token_id: 'kiro-1' });
+    const ids = async (as: string) =>
+      (await (await h.connectAs(as)).call('list_writes')).json.writes.map(
+        (w: Item) => w.write_id,
+      );
+    expect(await ids('claude-connector')).toEqual(['old']);
+    expect(await ids('token:kiro')).toEqual([]);
+  });
+
   it('is 20 by default and at most 50', async () => {
     await start(1);
     for (let i = 0; i < 55; i++) plantWrite(`w${i}`);
