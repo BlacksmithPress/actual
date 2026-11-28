@@ -202,9 +202,14 @@ export type RegisterWriteTool = <S extends z.ZodRawShape>(
 
 /**
  * One call's time-bound state (design D4): `expired` once the bound is
- * reached, `writing` the write_id once the attempt line is appended.
+ * reached, `writing` the write_id once the attempt line is appended,
+ * `resendable` when sending the same call again cannot apply it twice.
  */
-export type CallState = { expired: boolean; writing?: string };
+export type CallState = {
+  expired: boolean;
+  writing?: string;
+  resendable?: boolean;
+};
 
 /** One call's write context, built by the server's wrapper. */
 export type WriteLog = {

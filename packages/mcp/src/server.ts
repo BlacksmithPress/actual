@@ -63,11 +63,15 @@ const notStarted = () =>
   );
 
 /** Reached the bound after the attempt line: the engine call may still apply. */
-const unknownOutcome = (writeId: string) =>
+const unknownOutcome = (writeId: string, resendable = false) =>
   failure(
-    `The write started but did not finish within its time bound, so its outcome is unknown. Look up write_id ${writeId} in list_writes before trying again.`,
+    `The write started but did not finish within its time bound, so its outcome is unknown. ${
+      resendable
+        ? `Resend the same batch: rows already created are skipped (write_id ${writeId}).`
+        : `Look up write_id ${writeId} in list_writes before trying again.`
+    }`,
     'timeout',
-    false,
+    resendable,
   );
 
 const detailOf = (error: unknown) =>
@@ -168,7 +172,11 @@ export function createServer(
         const deadline = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             call.expired = true;
-            reject(call.writing ? unknownOutcome(call.writing) : notStarted());
+            reject(
+              call.writing
+                ? unknownOutcome(call.writing, call.resendable)
+                : notStarted(),
+            );
           }, timeoutMs);
         });
         try {
@@ -203,8 +211,10 @@ export function createServer(
           const { category, retryable } = classify(error);
           // A refusal's message is fixed text of ours, never budget data.
           const reason = error instanceof Refusal ? ` ${error.message}` : '';
-          // A write that appended its attempt line is never retryable (design D4)
-          const why = `${category ? `category=${category} ` : ''}retryable=${retryable && !call.writing}`;
+          // A write that appended its attempt line is never retryable (design
+          // D4), except a timed-out one that is safe to resend
+          const safe = !call.writing || (call.expired && call.resendable);
+          const why = `${category ? `category=${category} ` : ''}retryable=${retryable && safe}`;
           return {
             isError: true,
             content: [
