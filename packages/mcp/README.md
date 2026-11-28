@@ -453,6 +453,52 @@ administrator or it cannot be validated. A loopback server needs a loopback list
 - Also set `ACTUAL_SERVER_URL`, `ACTUAL_SYNC_ID`, `ACTUAL_MCP_LISTEN_HOST` (default `127.0.0.1`) and
   `ACTUAL_MCP_LISTEN_PORT` (default 8787).
 
+## Bridge (`actual-mcp-bridge`)
+
+A stdio entry for clients that can only start a local command, such as scheduled jobs. It relays
+each JSON-RPC message to the hosted entry with an API token and writes the answer back, arguments
+and results unchanged. It loads no budget and writes no file. It needs the hosted entry's API
+tokens (`ACTUAL_MCP_API_TOKENS_FILE`); without them every call answers
+"token revoked or expired".
+
+| Variable                            | Meaning                                                                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `ACTUAL_MCP_URL`                    | The hosted `/mcp` URL: `https` with no user or query (`http` only to `127.0.0.1`, `::1` or `localhost`)                |
+| `ACTUAL_MCP_TOKEN`                  | The API token (`amcp_` and 43 characters). Never printed or logged                                                     |
+| `ACTUAL_MCP_BRIDGE_TIMEOUT_SECONDS` | Limit for each call, the one retry included: default 35, from 31 to 120, longer than the hosted entry's own 30 at most |
+| `HTTPS_PROXY`, `NO_PROXY`           | A proxy, used only as a `CONNECT` tunnel; never for a loopback target                                                  |
+
+Certificates are always verified (add a private root with `NODE_EXTRA_CA_CERTS`);
+`NODE_TLS_REJECT_UNAUTHORIZED=0` stops the start unless the target is loopback. Redirects are not
+followed. The bridge's own errors read `<tool or method>: category=<c> retryable=<true|false>`
+followed by fixed text; the hosted entry's answers pass through. Only a read (`initialize`, `ping`,
+`tools/list`, or a tool the last tool list marked read-only, never a `write_` tool) is resent, once,
+after a dropped connection or a 5xx. Anything else that may have reached the server answers "the
+outcome is unknown, check list_writes before retrying" with `retryable=false`.
+
+Kiro Crew: build once with `yarn build:mcp`, then add an entry like this. A production entry must be
+named `actual-production-bridge`.
+
+```json
+{
+  "mcpServers": {
+    "actual-production-bridge": {
+      "command": "node",
+      "args": ["/path/to/actual/packages/mcp/dist/mcp-bridge.js"],
+      "env": {
+        "ACTUAL_MCP_URL": "https://<hosted-host>/mcp",
+        "ACTUAL_MCP_TOKEN": "<from the Kiro Crew vault>"
+      }
+    }
+  }
+}
+```
+
+Keep the token in Kiro Crew's vault, or in its user-level configuration file (mode 0600, outside
+every repository and every cloud-synced or backed-up folder), never in a workspace `.kiro/` inside a
+repository. **Any agent or process running as you on that computer can read the token** and use it:
+it can read the budget, and write whatever the token's grant allows.
+
 ## Claude Code / Claude Desktop
 
 Build once with `yarn build:mcp`, then register a command that loads the mounted env file (a

@@ -6,6 +6,7 @@
   "license": "MIT",
   "bin": {
     "actual-mcp": "./dist/mcp.js",
+    "actual-mcp-bridge": "./dist/mcp-bridge.js",
     "actual-mcp-http": "./dist/mcp-http.js"
   },
   "files": [
