@@ -29,6 +29,7 @@ export default defineConfig({
       entry: {
         mcp: path.resolve(__dirname, 'src/index.ts'),
         'mcp-http': path.resolve(__dirname, 'src/remote-index.ts'),
+        'mcp-bridge': path.resolve(__dirname, 'src/bridge-index.ts'),
       },
       formats: ['es'],
     },
