@@ -1,6 +1,6 @@
 # Threat model: the hosted MCP server
 
-Scope: the hosted, read-only entry of the fork's MCP server (`mcp-remote`) on staging and, from the production slice (sc-2215), on production. Write tools and per-client access are out of scope. This note is reviewed by the Security Analyst before any code, and is updated with each slice.
+Scope: the hosted entry of the fork's MCP server (`mcp-remote`) on staging and, from the production slice (sc-2215), on production, and from `mcp-api-tokens` (sc-5757, sc-5775) its per-client API tokens and the local `actual-mcp-bridge` relay (rows 25 to 31). Write tools are covered by the grants (`mcp-server`) rather than here. This note is reviewed by the Security Analyst before any code, and is updated with each slice.
 
 ## Assets
 
@@ -46,6 +46,13 @@ Scope: the hosted, read-only entry of the fork's MCP server (`mcp-remote`) on st
 | 22 | A flood spread over many sources guesses the client secret | Per-source limit proven on staging (6.2) and a coarse ceiling per endpoint and source prefix, /24 or /48 (sc-2265), counting only requests the source limit let through | A flood over many prefixes is not bounded in total, because a global cap would refuse the real user; a caller inside Ken's own prefix, with several sources, or anyone on the connector's shared egress ranges (they add Ken's URL as a connector in their own account) can exhaust the tier for the OAuth endpoints, so a `/token` refresh may be refused until the window ends: an availability cost only. Secret size and PKCE make guessing impractical either way |
 | 23 | An ADMIN token is placed in the token file | The entry validates the token against the sync server at start and exits if its user is ADMIN or it cannot be validated | The check trusts the sync server's answer |
 | 24 | A `local`-labelled server bypasses the production checks | The entry refuses a loopback server with a non-loopback listener | A loopback forward with a loopback listener is not public |
+| 25 | An API token (`mcp-api-tokens`, sc-5757) is stolen from the client that holds it (Kiro Crew's configuration on Ken's Mac) | The token acts only as its own `token:` client, so the grants file limits it (reads unless a grant names that client); it expires within the file's ceiling; removing its entry stops it on the next call; audit lines carry its `token_id` | Until it is revoked, the thief can do what its grant allows. Reads expose budget data |
+| 26 | The token file is changed by the container to mint a token | The file is root-owned, not writable by group or others, in a directory the container cannot write; the server only reads it; any failed check accepts no token | Root on the VPS can add a token; root can already read the connector's session token (row 18), so no new reach |
+| 27 | The token file leaks | It holds only SHA-256 digests of 256-bit random tokens, which cannot be reversed | None in practice |
+| 28 | The bridge leaks its token | stdout carries JSON-RPC only; the token is never printed, logged, put in a URL or included in an error; no redirect is followed; `https` only, except loopback for tests | The token is an environment value, readable by Ken's own processes on the Mac (design Decision for Ken 2) |
+| 29 | A token client takes an OAuth client's grant, or the reverse | Token clients start with `token:`; the entry refuses a pre-registered client id with that prefix and dynamic registration issues UUIDs; no `*` grant can hold a write | A grants-file mistake that grants a write to the wrong exact client |
+| 30 | A cron floods the engine with a token | Its own per-client limit; other clients and the connector keep theirs | The engine is still one process |
+| 31 | A dropped or timed-out write is resent and applied twice | The bridge resends only reads, and says a timed-out write's outcome is unknown and to check `list_writes` | A client that ignores the error and resends anyway |
 
 ## Residual risks accepted for staging
 
@@ -64,6 +71,14 @@ A public endpoint to a plaintext copy of the staging budget; the shared sync-ser
 ## Production revocation
 
 The five steps above apply to the production instance unchanged and in the same order, plus: revoke the assistant's session token on the production sync server (changing the role or removing the user in the tenant also cuts it), and remove the assistant user at the production tenant or disable its passkey. Disconnect the connector in Claude first when only the connector is to stop.
+
+## API token revocation (sc-5757)
+
+1. **One token:** run the hosting script's `revoke <id>`; the next call with it is refused, no restart.
+2. **Every token at once:** remove or empty the token file (or unset `ACTUAL_MCP_API_TOKENS_FILE` and restart); every token is refused and OAuth keeps working.
+3. **If the Mac is lost:** revoke every token whose client lives on it, then remove those clients' grants.
+
+Rotating the signing key does not revoke API tokens.
 
 ## What the deployment slice must add to LOCKDOWN
 
