@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The attach document tool
-Every entry SHALL offer `write_attach_document` (`transactions:write`), annotated neither read-only nor destructive. It SHALL take `transaction_id`, exactly one of `file_base64` and `path`, and `name` (required with `file_base64`, else the file's base name; 1 to 200 characters, no control characters or path separators), and no other key. It SHALL return `attachment_id`, the owning `transaction_id`, `name`, `mime`, `size` and `write_id`. A transaction id that is not a live transaction, invalid base64, or content that is not an accepted type within the limit SHALL be refused before any audit line, changing nothing.
+Every entry SHALL offer `write_attach_document` (`transactions:write`), annotated neither read-only nor destructive. It SHALL take `transaction_id`, exactly one of `file_base64` and `path`, and `name` (required with `file_base64`, else the file's base name; 1 to 200 characters, no control or Unicode format characters or path separators), and no other key. It SHALL return `attachment_id`, the owning `transaction_id`, `name`, `mime`, `size`, `already_attached`, and `write_id` when it wrote. A transaction id that is not a live transaction, invalid base64, or content that is not an accepted type within the limit SHALL be refused before any audit line, changing nothing.
 
 #### Scenario: Attach from base64
 - **GIVEN** a grant with `transactions:write`
@@ -18,13 +18,34 @@ Every entry SHALL offer `write_attach_document` (`transactions:write`), annotate
 - **WHEN** a client names an id that is no live transaction
 - **THEN** the call is refused, nothing is uploaded and no audit line is written
 
-#### Scenario: Without the scope
-- **GIVEN** a connection granted only `budget:read`
+#### Scenario: A deceptive name
+- **WHEN** a name holds U+202E
+- **THEN** the call is refused and nothing changed
+
+#### Scenario: Without the scope on stdio
+- **GIVEN** a stdio connection granted only `budget:read`
 - **WHEN** it calls the tool with a `path`
 - **THEN** it is refused by scope and no file is read
 
+### Requirement: A repeated attach changes nothing
+Before its attempt line, and inside the write lock, `write_attach_document` SHALL sync and then compare the content's SHA-256 with the owning transaction's live attachments. On a match it SHALL return that attachment with `already_attached` true, upload nothing, change nothing, and write no audit line or `write_id`. A failed sync SHALL fail the call, retryable, with nothing changed.
+
+#### Scenario: No second line
+- **GIVEN** a transaction with the PDF already attached
+- **WHEN** a client attaches the same bytes
+- **THEN** the server receives no upload and the audit log gains no line
+
+#### Scenario: A retry during the upload
+- **GIVEN** a timed-out attach still uploading
+- **WHEN** the client calls again, then once more after it settled
+- **THEN** the first retry is refused as retryable and the second returns the existing `attachment_id`
+
+#### Scenario: The server cannot be reached
+- **WHEN** the sync before the comparison fails
+- **THEN** the call fails with `category=unreachable retryable=true` and nothing changed
+
 ### Requirement: A path is read only inside listed directories
-The stdio entry and the bridge SHALL read a `path` only when it is absolute and its resolved target is a regular file strictly inside a resolved directory of `ACTUAL_MCP_ATTACH_DIRS`. With that setting unset or empty they SHALL refuse every `path`. A start SHALL fail with fixed text for a listed entry that is relative, the filesystem root, the home directory or a directory containing it, and a listed directory resolving to one of those SHALL admit nothing. The size and the type SHALL be checked on the opened file before any byte is uploaded or sent. A path outside the directories, missing, unreadable or not a regular file SHALL get one same fixed refusal, and no refusal SHALL name the path or repeat content.
+The stdio entry and the bridge SHALL read a `path` only when it is absolute and its resolved target is a regular file strictly inside a resolved directory of `ACTUAL_MCP_ATTACH_DIRS`. With that setting unset or empty they SHALL refuse every `path`. The file SHALL have one hard link. A start SHALL fail with fixed text naming the setting for a listed entry that is relative, cannot be opened as a directory, or is the filesystem root, the home directory or a directory containing it, judged by file identity and not by spelling; one that becomes so later SHALL admit nothing. The size and the type SHALL be checked on the opened file before any byte is uploaded or sent. A path outside the directories, missing, unreadable, hard-linked, not a regular file or not read in time SHALL get one same fixed refusal, and no refusal SHALL name the path or repeat content.
 
 #### Scenario: A listed directory
 - **GIVEN** `ACTUAL_MCP_ATTACH_DIRS` names a receipts folder holding `a.pdf`
@@ -37,7 +58,7 @@ The stdio entry and the bridge SHALL read a `path` only when it is absolute and 
 - **THEN** the call is refused, saying paths are not enabled
 
 #### Scenario: Leaving the directory
-- **WHEN** a client sends a path outside the folder, one using `..` to leave it, a symlink inside it that points outside, a path in a sibling folder sharing its name prefix, or a missing file
+- **WHEN** a client sends a path outside the folder, one using `..` to leave it, a symlink inside it that points outside, a hard link inside it to an outside file, a path in a sibling folder sharing its name prefix, or a missing file
 - **THEN** each gets the same refusal and nothing is uploaded
 
 #### Scenario: A secret inside the directory
@@ -46,7 +67,11 @@ The stdio entry and the bridge SHALL read a `path` only when it is absolute and 
 - **THEN** it is refused as an unsupported type, and its content appears in no output, log or upload
 
 #### Scenario: Too broad a directory
-- **WHEN** an entry starts with the setting naming the home directory
+- **WHEN** an entry starts with the setting naming the home directory, also spelled in another case on a case-insensitive disk
+- **THEN** it exits with fixed text naming the setting
+
+#### Scenario: A folder that cannot be opened
+- **WHEN** an entry starts with a listed folder that is missing or that the operating system will not let it open
 - **THEN** it exits with fixed text naming the setting
 
 ### Requirement: The hosted entry reads no file for a caller
@@ -69,7 +94,7 @@ Every entry and the bridge SHALL refuse a document over `ACTUAL_MCP_ATTACH_MAX_M
 - **THEN** the call fails naming 5 MB, and nothing is attached
 
 ### Requirement: Large requests are admitted only to attach
-The hosted entry SHALL read a `/mcp` body over 1,000,000 bytes only for a caller whose grant has `transactions:write`, up to the base64 size of the attach limit plus 1,000,000 bytes, and SHALL run it only when it is a single `tools/call` of `write_attach_document`. It SHALL hold at most `ACTUAL_MCP_ATTACH_MAX_CONCURRENT` (default 2) such bodies at once and answer 429 to another. A body over the cap that applies to its caller SHALL get 413. A refused body SHALL run no tool.
+The hosted entry SHALL read a `/mcp` body over 1,000,000 bytes only for a caller whose grant has `transactions:write`, up to the base64 size of the attach limit plus 1,000,000 bytes, and SHALL run it only when it is a single `tools/call` of `write_attach_document`. It SHALL hold at most one such body per client and `ACTUAL_MCP_ATTACH_MAX_CONCURRENT` (default 2) in all, answering 429 to another. A body not complete within `ACTUAL_MCP_ATTACH_BODY_TIMEOUT_SECONDS` (default 60, 1 to 300) of passing 1,000,000 bytes SHALL get 408 and free its place. A body over the cap that applies to its caller SHALL get 413. A refused body SHALL run no tool, and the client SHALL receive the status even while still sending.
 
 #### Scenario: A 10 MB file
 - **GIVEN** a caller with `transactions:write`
@@ -86,12 +111,17 @@ The hosted entry SHALL read a `/mcp` body over 1,000,000 bytes only for a caller
 - **THEN** it gets 413 and no tool runs
 
 #### Scenario: Too many at once
-- **GIVEN** two large bodies are being handled with the default setting
-- **WHEN** a third passes 1,000,000 bytes
-- **THEN** it gets 429, and small calls are still served
+- **GIVEN** two clients' large bodies are being handled with the default setting
+- **WHEN** a third client's passes 1,000,000 bytes, or one of the two sends a second
+- **THEN** it gets 429 as a complete response, and small calls are still served
+
+#### Scenario: A slow body
+- **GIVEN** a client that passes 1,000,000 bytes and then trickles
+- **WHEN** the body time limit passes
+- **THEN** it gets 408 and another large body is admitted
 
 ### Requirement: An attach is audited and not undoable
-The attempt line of `write_attach_document` SHALL hold the transaction id and the document's name, type, size and SHA-256, and on the stdio entry the resolved path when one was read; the outcome line SHALL name the attachment id as created. No audit line, stderr line, access record or error SHALL hold the document's content or base64. An engine refusal or failed upload after the attempt line SHALL fail with fixed text for its cause, record `failed` and attach nothing. The write SHALL be declared not undoable, because removal is done in the app.
+The attempt line of `write_attach_document` SHALL hold the transaction id and the document's name, type, size and SHA-256, and on the stdio entry the resolved path when one was read; the outcome line SHALL name the attachment id as created. No audit line, stderr line, access record or error SHALL hold the document's content or base64. An engine refusal or failed upload after the attempt line SHALL fail with fixed text for its cause, record `failed` and attach nothing. The write SHALL be declared not undoable, because removal is done in the app. An engine error thrown after the attempt line SHALL be treated the same.
 
 #### Scenario: The audit lines
 - **WHEN** a client attaches a PDF
@@ -106,7 +136,7 @@ The attempt line of `write_attach_document` SHALL hold the transaction id and th
 - **THEN** it is refused with the reason that the document is removed in the app
 
 ### Requirement: The bridge reads an attach path
-For a `tools/call` of `write_attach_document` carrying `path`, in a batch too, the bridge SHALL read the file under "A path is read only inside listed directories" and the size limit, replace `path` with `file_base64`, set `name` to the base name when absent, and send no path. When the rules refuse it, or `file_base64` is also present, the bridge SHALL send nothing for that request and answer `category=refused retryable=false` with fixed text. It SHALL wait 120 seconds for the answer to a request into which it put a file.
+For a single `tools/call` of `write_attach_document` carrying `path`, the bridge SHALL read the file under "A path is read only inside listed directories" and the size limit, replace `path` with `file_base64`, set `name` to the base name when absent, and send no path. When the rules refuse it, `file_base64` is also present, or such a call is in a batch, the bridge SHALL send nothing for that request or batch and answer `category=refused retryable=false` with fixed text. It SHALL give up reading a file after 30 seconds. It SHALL wait 120 seconds for the answer to a request into which it put a file.
 
 #### Scenario: A local path against the hosted connector
 - **GIVEN** a bridge with a listed receipts folder and a token with `transactions:write`
@@ -117,10 +147,27 @@ For a `tools/call` of `write_attach_document` carrying `path`, in a batch too, t
 - **WHEN** the client sends a path outside the listed folders
 - **THEN** the bridge answers `category=refused retryable=false` and sends no request
 
+#### Scenario: A path in a batch
+- **WHEN** the client sends a batch of an attach call with a `path` and `list_accounts`
+- **THEN** both are answered `category=refused retryable=false` and nothing is sent
+
+#### Scenario: A token without the write scope
+- **GIVEN** a bridge whose token may only read
+- **WHEN** the client sends an allowed path
+- **THEN** the bridge sends the file, the hosted entry refuses it and runs no tool, and the client gets a refusal
+
 #### Scenario: A slow upload
 - **GIVEN** the default bridge time bound
 - **WHEN** an attach with a file takes 60 seconds to be answered
 - **THEN** the client gets that answer, not a bridge timeout
+
+### Requirement: The bridge reports a refused body
+The bridge SHALL answer a 408 as `category=refused retryable=true`, and a 413 as `category=refused retryable=false`, with fixed text; a 429 stays as "The bridge's errors say whether to retry" states, also when it arrives while the bridge is still sending.
+
+#### Scenario: Refused mid-upload
+- **GIVEN** the hosted entry answers 429 before the bridge has sent the whole file
+- **WHEN** the bridge handles it
+- **THEN** the client gets `category=refused retryable=true`, not an unknown outcome
 
 ## MODIFIED Requirements
 
@@ -151,3 +198,10 @@ The bridge SHALL wait `ACTUAL_MCP_BRIDGE_TIMEOUT_SECONDS` for each answer (defau
 #### Scenario: A bridge timeout out of range
 - **WHEN** the bridge starts with `ACTUAL_MCP_BRIDGE_TIMEOUT_SECONDS=30`
 - **THEN** it exits with a fixed error
+
+### Requirement: Writes return their id
+Every write tool SHALL return `write_id` in its result, equal to the `call_id` of its audit lines. A repeated `write_attach_document` that writes nothing ("A repeated attach changes nothing") has no audit line and no `write_id`.
+
+#### Scenario: A write names itself
+- **WHEN** a client calls `write_update_transactions` for 2 rows
+- **THEN** the result carries a `write_id` that is the `call_id` of the attempt and outcome lines

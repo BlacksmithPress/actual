@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Attach a document over MCP
-The MCP server SHALL attach a document to a transaction through `write_attach_document` by the app's own attach: the same accepted types and size limit, quota, need for a sync server, encryption with the budget key, upload before the record, and split-parent ownership. A document attached this way SHALL be indistinguishable from one attached in the app, and SHALL show, open and be removable on desktop and phone as any other. A refusal SHALL say why and SHALL attach nothing.
+The MCP server SHALL attach a document to a transaction through `write_attach_document` by the app's own attach: the same accepted types and size limit, quota, need for a sync server, encryption with the budget key, upload before the record, and split-parent ownership. A document attached this way SHALL be indistinguishable from one attached in the app, and SHALL show, open and be removable on desktop and phone as any other. A refusal SHALL say why and SHALL attach nothing. When the owning transaction already has a live attachment with identical content, the tool SHALL succeed with that attachment's id, say it was already attached, and upload and record nothing.
 
 #### Scenario: Attached by an assistant, opened in the app
 - **GIVEN** a budget with an encryption key
@@ -17,6 +17,28 @@ The MCP server SHALL attach a document to a transaction through `write_attach_do
 #### Scenario: Refused content
 - **WHEN** an agent attaches a HEIC image, a text file named `receipt.pdf`, or an 11 MB PDF with the default limits
 - **THEN** the call fails with the reason, and nothing is uploaded or recorded
+
+#### Scenario: The same call twice
+- **WHEN** an agent attaches a PDF to a transaction and makes the same call again
+- **THEN** the second answers with the first `attachment_id` and `already_attached` true, and the transaction has one attachment
+
+#### Scenario: Same content, another name
+- **WHEN** an agent attaches the same bytes under another name, or to a split line whose parent already has them
+- **THEN** it gets the existing `attachment_id`, and nothing is uploaded
+
+#### Scenario: Retry after an unknown outcome
+- **GIVEN** an attach that was answered "outcome unknown" and finished later
+- **WHEN** the agent calls again
+- **THEN** the transaction still has one attachment
+
+#### Scenario: Already attached in the app
+- **GIVEN** a PDF attached in the app on another device and synced to the server
+- **WHEN** an agent attaches the same bytes
+- **THEN** it gets that attachment's id and nothing new is attached
+
+#### Scenario: Removed, or different
+- **WHEN** the only identical attachment was removed, or the new file differs
+- **THEN** the file is attached
 
 #### Scenario: Storage full
 - **GIVEN** a budget at its document quota

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Attach a document through the API
-`@actual-app/api` SHALL export `addTransactionAttachment`, calling `transaction-attachment-add` with the arguments unchanged and returning its result, an `error` code included. In a read-only session the handler SHALL upload nothing, record nothing and return an error.
+`@actual-app/api` SHALL export `addTransactionAttachment`, calling `transaction-attachment-add` with the arguments unchanged and returning its result, an `error` code included. In a read-only session the engine's add handlers, single and batch, SHALL upload nothing, record nothing and return an error.
 
 #### Scenario: A script attaches a receipt
 - **GIVEN** a loaded budget that syncs with a sync server
