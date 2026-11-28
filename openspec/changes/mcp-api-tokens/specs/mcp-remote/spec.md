@@ -25,7 +25,7 @@ The token file SHALL be read on every call through one open descriptor, so addin
 #### Scenario: An expired token
 - **GIVEN** an entry whose `expires_at` has passed
 - **WHEN** a client calls with its token
-- **THEN** the call is refused with 401, and other entries still work
+- **THEN** the call is refused with 401, the refusal record carries that entry's `token_id`, and other entries still work
 
 ### Requirement: The token file schema is strict
 A token file SHALL be valid only when `version` is 1, it has no unknown keys, and every entry has exactly `id` (matching `^[a-z0-9][a-z0-9-]{0,62}$`, unique), `sha256` (64 lowercase hex, unique), `client` (matching `^token:[a-z0-9][a-z0-9-]{0,62}$`) and `expires_at` (an RFC 3339 UTC time no more than `ACTUAL_MCP_API_TOKEN_MAX_DAYS` ahead, default 365). Several entries MAY share a `client`.
@@ -74,6 +74,14 @@ A matching token SHALL act as the configured allowed account (`ACTUAL_MCP_ALLOWE
 - **WHEN** that client calls `write_update_transactions` with a valid token
 - **THEN** the call succeeds, and the audit lines carry the allowed account as `subject`, `token:kiro` as the client and the entry's `token_id`
 
+### Requirement: A token's subject is a provider subject
+With `ACTUAL_MCP_API_TOKENS_FILE` set, the hosted entry SHALL exit at start with a fixed error when `ACTUAL_MCP_ALLOWED_ACCOUNT` contains `@`, on staging as on production, because grants and audit lines are keyed by the provider's subject identifier.
+
+#### Scenario: An email as the allowed account
+- **GIVEN** `ACTUAL_MCP_API_TOKENS_FILE` is set and `ACTUAL_MCP_ALLOWED_ACCOUNT=ken@example.com` on a staging instance
+- **WHEN** the hosted entry starts
+- **THEN** it exits with a fixed error before it listens
+
 ### Requirement: Token client ids are their own namespace
 Token client ids SHALL start with `token:`, and no OAuth client id SHALL: the hosted entry SHALL exit with a fixed error at start when `ACTUAL_MCP_CLIENT_ID` starts with `token:`, and dynamic registration SHALL never issue such an id.
 
@@ -88,6 +96,18 @@ Each token client SHALL count against its own per-client limit (`ACTUAL_MCP_RATE
 - **GIVEN** two token clients, one of which exceeds its per-client limit
 - **WHEN** both call `/mcp`
 - **THEN** the first is refused with 429 and the second, and the OAuth connector, are served
+
+### Requirement: An API token sees its own expiry
+`get_sync_status`, called with an API token, SHALL also return `token_expires_at`, the matched entry's `expires_at`. It SHALL be absent for an OAuth caller and SHALL never carry the token or its digest.
+
+#### Scenario: A token caller
+- **GIVEN** a token whose entry expires at `2027-02-26T00:00:00Z`
+- **WHEN** its client calls `get_sync_status`
+- **THEN** the result includes `token_expires_at` `2027-02-26T00:00:00Z`
+
+#### Scenario: An OAuth caller
+- **WHEN** the OAuth connector calls `get_sync_status`
+- **THEN** the result has no `token_expires_at`
 
 ## MODIFIED Requirements
 

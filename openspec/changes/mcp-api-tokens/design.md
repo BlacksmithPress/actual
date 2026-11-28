@@ -45,43 +45,74 @@ Decision 5 rejected "a static bearer token or secret URL (a connector cannot set
 `actual-mcp-bridge` is a new bin in `packages/mcp`. It reads newline-delimited JSON-RPC on stdin, sends each message to `ACTUAL_MCP_URL` as a streamable HTTP POST with `Authorization: Bearer <ACTUAL_MCP_TOKEN>`, and writes the answers to stdout. It does not import `@actual-app/api`, opens no budget and creates no data directory, so it starts in well under a second. It uses the SDK's client transport where that fits; no new dependency.
 
 - **Target:** `https://` only, with no userinfo and no query. `http://` is allowed only for a loopback host (`127.0.0.1`, `::1`, `localhost`), for tests. Anything else is a fixed start error.
-- **Token:** from `ACTUAL_MCP_TOKEN`, as the story asks, because Kiro Crew's MCP configuration passes environment values. It must start with `amcp_`. It is never printed, logged, put in a URL, or included in an error. The environment is visible to Ken's own processes; that is accepted for a token whose reach the grant limits (threat row 28).
+- **TLS:** for a non-loopback target the bridge exits at start when `NODE_TLS_REJECT_UNAUTHORIZED` is `0`, and sends the token only over TLS verified against the target's host name. A proxy is used only as an HTTPS `CONNECT` tunnel (the certificate is still checked against the target); a loopback target uses no proxy. Otherwise a shell-wide dev workaround on public Wi-Fi would hand the production token to anyone on the network.
+- **Token:** from `ACTUAL_MCP_TOKEN`, as the story asks, because Kiro Crew's MCP configuration passes environment values (filled from Kiro Crew's own vault, or its user-level configuration file). It must match `^amcp_[A-Za-z0-9_-]{43}$`. It is never printed, logged, put in a URL, or included in an error. Against the threat that matters (other processes running as Ken, threat row 32) a 0600 token file would be no stronger, so the environment is kept.
 - **stdout:** JSON-RPC only. Diagnostics go to stderr, as fixed texts without the token or response bodies.
-- **Time bound:** 30 seconds per request. On timeout the bridge answers the request with a JSON-RPC error. For a read it says the call can be retried. For a write it says the outcome is unknown and to check `list_writes` before retrying, as sc-5739 requires: a timed-out non-idempotent write is never called safely retryable.
-- **Retry:** only when the connection drops before any response, only once, and only for a request that is a read: `initialize`, `ping`, `tools/list`, or a `tools/call` whose tool is not `write_`-prefixed and was annotated `readOnlyHint: true` in the last `tools/list` the bridge relayed. `write_undo` is `write_`-prefixed, so it is never retried. If the bridge has seen no tool list yet, a `tools/call` is not retried.
-- **Redirects:** none are followed. A 3xx is an error, so the token is never sent to another URL.
-- **401:** answered with the fixed text "token revoked or expired". 429 and 5xx are passed on as errors with a retry hint and no body.
+- **Time bound, longer than the hosted one:** the hosted entry answers every tool call within `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS` (spec PR #527: default 30, at most 30), with its own `category=timeout` answer and, for a started write, the `write_id`. The bridge waits `ACTUAL_MCP_BRIDGE_TIMEOUT_SECONDS` (default 35, allowed 31 to 120; anything else stops the start), so that answer reaches the client unchanged. The bridge's own timeout fires only when the network stalled.
+- **Errors in #527's format:** every error the bridge makes itself reads `<method or tool>: category=<c> retryable=<true|false> <fixed text>`, with no response body:
+
+| Cause | Category | Retryable |
+| --- | --- | --- |
+| No connection made (DNS, refused, TLS failure): nothing was sent | `unreachable` | true |
+| Dropped after sending, or a 5xx, on a read | `unreachable` | true (after the one retry) |
+| Dropped after sending, or a 5xx, on anything else | `unreachable` | false: "the outcome is unknown; check `list_writes` before retrying" |
+| The bridge's own time bound, on a read | `timeout` | true |
+| The bridge's own time bound, on anything else | `timeout` | false: "the outcome is unknown; check `list_writes`" |
+| 401 | `session_expired` | false: "token revoked or expired" |
+| 429 (the hosted entry refuses before any tool runs) | `refused` | true: "rate limited; retry later". An exception to #527's D5 table, like its "another write is still running" |
+| A redirect (3xx) | `refused` | false |
+
+  A started write is never `retryable=true`. A gateway 502 or 504 can come after the proxy forwarded the request, so a 5xx counts as possibly started.
+- **Retry:** only when the connection drops (or a 5xx comes back) for a request that is a read, once: `initialize`, `ping`, `tools/list`, or a `tools/call` whose tool is not `write_`-prefixed and was annotated `readOnlyHint: true` in the last `tools/list` the bridge relayed. `write_undo` is `write_`-prefixed, so it is never retried. If the bridge has seen no tool list yet, a `tools/call` is not retried. A JSON-RPC batch is retried only when every element is a read.
+- **Redirects:** none are followed (`redirect: 'error'` on the request; the SDK's default policy still follows same-origin redirects). A 3xx is an error, so the token is never sent to another URL.
 
 Room for sc-2665 (attachments): the bridge sees each `tools/call` before it forwards it, so a later change can read a local file named in an argument and send it as base64 at that point. This change specifies nothing about it; the bridge forwards every argument unchanged. The hosted entry's request size limit and the path rules are sc-2665's to decide.
 
-### 10. Where a production token may live
-`production-identities` keeps the assistant's session token in one vault item and one host file, with no copy on the Mac. An API token is a different credential: it reaches only the hosted connector, only as a named client, and only with that client's grant. Its plaintext is shown once by the script, then lives only in the configuration of the client it was made for (Kiro Crew on Ken's Mac) and, optionally, an item in Ken's "Ken Assistant" vault. Never in the "Actual Agents" 1Password Environment, a repository, a Claude Code session's settings, or the server. A bridge configured for production is named `actual-production-bridge`, and the committed `deniedMcpServers` list for agent sessions denies that name, so a development agent session never starts it with a production token.
+### 10. Where a production token may live, and who can use it
+`production-identities` keeps the assistant's session token in one vault item and one host file, with no copy on the Mac. An API token is a different credential: it reaches only the hosted connector, only as a named client, and only with that client's grant. Its plaintext is shown once by the script, to Ken, and then lives only in the secret store of the client it was made for (such as the Kiro Crew vault) or that client's user-level configuration file (mode 0600, outside every repository and every cloud-synced or backed-up folder), and optionally an item in Ken's "Ken Assistant" vault. Never in the "Actual Agents" 1Password Environment, a repository, an agent session's settings or transcript, or the server.
 
-### 11. Production follows the go-live decision already taken
-Ken decided on 2026-11-02 that the hosted production connector does not wait for LOCKDOWN (sc-563). Production API tokens use the same connector. Because the file holds only hashes, root on the VPS reading it gains nothing; root writing it can add a token, but root can already read the session token the connector uses (threat row 18), so this adds no reach beyond what that decision accepted. Deploying the file on production is still a production change, so it is Ken's approval.
+`production-identities` says no production credential is left in a local launcher. That rule is modified for the bridge only: the bridge still reaches production only through the hosted connector, and its token is bounded by its grant.
+
+**What the deny rule does not do.** A bridge configured for production is named `actual-production-bridge`, and the committed `deniedMcpServers` list denies that name. That only stops an agent session under this repository from starting it by accident. Any agent or process running as Ken on the Mac (Claude Code, Codex, Cursor, without a sandbox) can read Kiro Crew's configuration or a running bridge's environment and use the token directly. While a production token is configured, every such agent can read production, and write whatever the token's grant allows. Ken accepts this explicitly (Decisions for Ken 1), or does not configure a production token.
+
+### 11. Production follows the go-live decision already taken, and only Ken mints
+Ken decided on 2026-11-02 that the hosted production connector does not wait for LOCKDOWN (sc-563). Production API tokens use the same connector. Because the file holds only hashes, root on the VPS reading it gains nothing; root writing it can add a token, but root can already read the session token the connector uses (threat row 18), so this adds no reach beyond what that decision accepted.
+
+Minting a production token is a production change: **only Ken runs `create` on `production-remote`**, and the plaintext never passes through an agent's terminal or transcript. Agents may run `list` and `revoke` there, because both only remove or show access. Deploying the file on production is Ken's approval, as any production change.
+
+### 12. Small implementation rules
+- The hosted entry checks `^amcp_[A-Za-z0-9_-]{43}$` before it opens the token file, so unauthenticated junk does not touch the file, and reuses the grants reader's lstat, mtime, size and inode cache.
+- A refusal of an expired entry records its `token_id`, so use of a stolen token after expiry is visible.
+- The reader takes the expected owner uid as a parameter, so CI (non-root) can test the owner check.
+- A call admitted before a `revoke` completes, a write included; revocation applies to the next request.
+- An invalid `ACTUAL_MCP_API_TOKEN_MAX_DAYS` (not a positive integer) stops the start. Lowering it below an entry's remaining life makes the whole file invalid and refuses every token, so the hosting script warns before it does that and the runbook says so.
+- Because the token's subject must be the provider's `sub` (grants are keyed by it, and audit lines record it), the hosted entry refuses to start with `ACTUAL_MCP_API_TOKENS_FILE` set when `ACTUAL_MCP_ALLOWED_ACCOUNT` contains `@`. Production already requires a `sub`.
+
+### 13. Expiry is visible before it bites
+`get_sync_status`, called with an API token, also returns `token_expires_at`, the matched entry's `expires_at`. It is absent for OAuth callers and never carries the token or its digest. A cron can warn Ken ahead of the lapse; no notification system or threshold is added.
 
 ## Tasks outside this repository (actual-hosting)
 
 Listed here; they are done in actual-hosting under sc-5757, not in this PR:
 
 - `mcp-token` script (create, list, revoke), run as root on the VPS per instance (`staging-remote`, `production-remote`):
-  - **create** `<client> [--days N]` (default 90, never above the server ceiling): generates 32 random bytes, prints the plaintext token once to the terminal and nowhere else, and adds `{id, sha256, client, expires_at}`.
+  - **create** `<client> [--days N]` (default 90, never above the server ceiling): generates 32 random bytes, prints the plaintext token once to the terminal and nowhere else, and adds `{id, sha256, client, expires_at}`. On `production-remote` only Ken runs it, in his own terminal.
   - **list:** id, client, expires_at, and whether expired; never the hash or a token.
   - **revoke** `<id>`: removes that entry.
-  - Every change writes a temporary file in the same directory, sets root ownership and mode 0644, fsyncs and renames it over the old file, so the server never reads a half-written file. Tests for all three, including a revoked token refused on the next call against a running staging instance.
-- Compose: mount the token file's directory read-only into each instance and set `ACTUAL_MCP_API_TOKENS_FILE`. The directory is root-owned and not writable by the container's uid.
-- Runbook and LOCKDOWN rows: the token file per instance, the script, who holds each token's plaintext, and the revocation steps (threat model). A review check that no `sha256` appears in both instances' files.
+  - Every change writes a temporary file in the same directory, sets root ownership and mode 0644, fsyncs and renames it over the old file, so the server never reads a half-written file. It warns before writing an entry that a lower ceiling would invalidate. Tests for all three, including a revoked token refused on the next call against a running staging instance.
+- Compose: mount the token file's **directory** read-only into each instance (a file bind mount would pin the old inode and hide revocations) and set `ACTUAL_MCP_API_TOKENS_FILE`. The directory is root-owned and not writable by the container's uid.
+- Runbook and LOCKDOWN rows: the token file per instance, the script, who holds each token's plaintext, the revocation steps (threat model), and the ceiling warning. A review check that no `sha256` appears in both instances' files.
 - Production: the same, under Ken's approval for the production deploy.
 
 ## Risks / Trade-offs
 
 - **A long-lived credential on a laptop.** Bounded by the grant (reads by default), the expiry ceiling, per-token revocation and the audit `token_id`. A stolen Mac means revoking its tokens.
-- **The environment variable.** Same-user processes on the Mac can read it. A token file for the bridge would be stricter; deferred unless the Security Analyst asks (Decisions for Ken, 2).
+- **Every agent on the Mac can use it** (Decision 10, threat row 32). Not mitigated by this change; accepted by Ken or not configured.
 - **A second way in.** The token path adds code to the authentication step. It is small (prefix, hash, file check) and fails closed.
 
 ## Decisions for Ken
 
-1. **Kiro Crew becomes a production path for an agent** (Ken asked for this on 2026-11-28; recorded so it is explicit). Recommended: reads only by default; any write grant for a token client is a separate, deliberate grants-file change.
-2. **Token from the environment (as the story says) or from a 0600 file?** Recommended: the environment now, as asked; revisit if the Security Analyst finds Kiro Crew's configuration readable by other tools.
+1. **Accept that any agent on the Mac can read production while a production token is configured.** Kiro Crew becomes a production path (Ken asked for this on 2026-11-28), and because agents run as Ken without a sandbox, every agent on the Mac can read Kiro Crew's configuration and use the token: reading the budget, and writing whatever its grant allows. Recommended: accept it with reads only (no write grant for a token client), each write grant a separate, deliberate grants-file change; or do not configure a production token.
+2. **Settled by review, recorded:** the token comes from the environment (filled from the Kiro Crew vault or its 0600 user-level configuration); a 0600 bridge token file is not added, since it is no stronger against processes running as Ken. Expiry: 365-day ceiling, 90-day default.
 
-Neither blocks the spec or the staging work. Both are asked through the Director before the production deployment.
+Decision 1 does not block the spec or the staging work. It is asked through the Director before the production deployment.

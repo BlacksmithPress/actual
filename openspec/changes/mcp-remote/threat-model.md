@@ -1,6 +1,6 @@
 # Threat model: the hosted MCP server
 
-Scope: the hosted entry of the fork's MCP server (`mcp-remote`) on staging and, from the production slice (sc-2215), on production, and from `mcp-api-tokens` (sc-5757, sc-5775) its per-client API tokens and the local `actual-mcp-bridge` relay (rows 25 to 31). Write tools are covered by the grants (`mcp-server`) rather than here. This note is reviewed by the Security Analyst before any code, and is updated with each slice.
+Scope: the hosted entry of the fork's MCP server (`mcp-remote`) on staging and, from the production slice (sc-2215), on production, and from `mcp-api-tokens` (sc-5757, sc-5775) its per-client API tokens and the local `actual-mcp-bridge` relay (rows 25 to 34). Write tools are covered by the grants (`mcp-server`) rather than here. This note is reviewed by the Security Analyst before any code, and is updated with each slice.
 
 ## Assets
 
@@ -49,10 +49,13 @@ Scope: the hosted entry of the fork's MCP server (`mcp-remote`) on staging and, 
 | 25 | An API token (`mcp-api-tokens`, sc-5757) is stolen from the client that holds it (Kiro Crew's configuration on Ken's Mac) | The token acts only as its own `token:` client, so the grants file limits it (reads unless a grant names that client); it expires within the file's ceiling; removing its entry stops it on the next call; audit lines carry its `token_id` | Until it is revoked, the thief can do what its grant allows. Reads expose budget data |
 | 26 | The token file is changed by the container to mint a token | The file is root-owned, not writable by group or others, in a directory the container cannot write; the server only reads it; any failed check accepts no token | Root on the VPS can add a token; root can already read the connector's session token (row 18), so no new reach |
 | 27 | The token file leaks | It holds only SHA-256 digests of 256-bit random tokens, which cannot be reversed | None in practice |
-| 28 | The bridge leaks its token | stdout carries JSON-RPC only; the token is never printed, logged, put in a URL or included in an error; no redirect is followed; `https` only, except loopback for tests | The token is an environment value, readable by Ken's own processes on the Mac (design Decision for Ken 2) |
+| 28 | The bridge leaks its token | stdout carries JSON-RPC only; the token is never printed, logged, put in a URL or included in an error; no redirect is followed, same-origin included; `https` only, except loopback for tests | See 32 for processes running as Ken |
 | 29 | A token client takes an OAuth client's grant, or the reverse | Token clients start with `token:`; the entry refuses a pre-registered client id with that prefix and dynamic registration issues UUIDs; no `*` grant can hold a write | A grants-file mistake that grants a write to the wrong exact client |
 | 30 | A cron floods the engine with a token | Its own per-client limit; other clients and the connector keep theirs | The engine is still one process |
-| 31 | A dropped or timed-out write is resent and applied twice | The bridge resends only reads, and says a timed-out write's outcome is unknown and to check `list_writes` | A client that ignores the error and resends anyway |
+| 31 | A dropped, timed-out or 5xx-answered write is resent and applied twice | The bridge resends only reads; a write that may have started (drop after sending, 5xx, its own timeout) is `retryable=false` with "check `list_writes`"; the bridge waits longer than the hosted entry's limit, so the hosted answer with its `write_id` arrives | A client that ignores the error and resends anyway |
+| 32 | Another agent or process running as Ken on the Mac reads the production token (Kiro Crew's configuration, a running bridge's environment) and calls the connector directly | None in this change: `deniedMcpServers` only stops an accidental start of `actual-production-bridge` in sessions under this repository; agents run as Ken without a sandbox. The grant limits what the token can do (reads by default) | **Accepted by Ken or no production token is configured** (design Decisions for Ken 1): every agent on the Mac can read production, and write what the grant allows, while the token is configured |
+| 33 | The token is captured by an interceptor (`NODE_TLS_REJECT_UNAUTHORIZED=0` inherited from a dev shell, a hostile network, a proxy) | The bridge exits at start when certificate checks are off for a non-loopback target, verifies TLS against the target host, and uses a proxy only as a `CONNECT` tunnel | A compromised trust store on the Mac |
+| 34 | An agent mints a production token and the plaintext lands in its transcript | Only Ken runs `create` on `production-remote`, in his own terminal; agents may only `list` and `revoke` | An agent with root on the VPS ignoring the rule (row 18) |
 
 ## Residual risks accepted for staging
 
@@ -78,7 +81,7 @@ The five steps above apply to the production instance unchanged and in the same 
 2. **Every token at once:** remove or empty the token file (or unset `ACTUAL_MCP_API_TOKENS_FILE` and restart); every token is refused and OAuth keeps working.
 3. **If the Mac is lost:** revoke every token whose client lives on it, then remove those clients' grants.
 
-Rotating the signing key does not revoke API tokens.
+Rotating the signing key does not revoke API tokens. A call admitted before a revoke, a write included, completes; revocation applies to the next request. Lowering `ACTUAL_MCP_API_TOKEN_MAX_DAYS` below an entry's remaining life invalidates the whole file, which refuses every token.
 
 ## What the deployment slice must add to LOCKDOWN
 
