@@ -1,5 +1,24 @@
 ## MODIFIED Requirements
 
+### Requirement: Write audit log
+The server SHALL append one JSON line per write to its audit log with the time, the acting identity (`user_id` and `subject`, and on the hosted entry `token_id` when the caller used an API token), `client` (the connection's client id, `local` on the stdio entry), the effective scopes, on the hosted entry a fingerprint of the grants file, the tool, `schema: 2`, the ids and the fields changed with their before and after values, and on an undo `undoes`. It SHALL never log a secret, token or token digest. A line without `schema` is version 1 and not undoable. Recording `client` leaves `schema` at 2.
+
+#### Scenario: An audit line names its identity
+- **WHEN** a write tool records an attempt and its outcome
+- **THEN** both lines carry `user_id`, the sync-server user id (`unknown` if the server gave none), `subject`, the OAuth subject (`local` on the stdio entry), `client`, the connection's client id (`local` on the stdio entry), and `scopes`, the scopes the connection held
+
+#### Scenario: An audit line names its API token
+- **WHEN** a token client's write records an attempt and its outcome
+- **THEN** both lines carry the entry's `token_id`, and neither carries the token or its digest
+
+#### Scenario: A write is logged
+- **WHEN** a client updates one transaction's notes
+- **THEN** the log gains one line naming the tool, the transaction id and the notes before and after, and the file mode is 0600
+
+#### Scenario: An undo is logged
+- **WHEN** a client undoes a write
+- **THEN** the log gains an attempt and an outcome line with `undoes` set to the original `write_id`
+
 ### Requirement: List my writes
 `list_writes` (`budget:read`) SHALL return the caller's own recent writes (as "Undo a write" defines them), newest first, 20 by default and at most 50, each with `write_id`, time, tool, row count, status, `undone` and `undoable` (with its fixed reason when false, from "Every write declares whether it is undoable" or the line's state). It SHALL read at most the last 2 MB of the audit log and never list another identity's or another client's write, or a budget value.
 
@@ -24,7 +43,7 @@
 - **THEN** it lists its own write and not the other's
 
 ### Requirement: Undo a write
-`write_undo { write_id }` SHALL reverse the caller's own earlier write by replaying its audit line, not the engine's undo stack. It SHALL first check, with one refusal text, that the write exists and is the caller's (`subject`, `user_id` and `client` all match; `unknown` never matches alone). Every audit line SHALL record `client`, the connection's client id (`local` on the stdio entry). A line without `client` SHALL belong to a client outside the `token:` namespace, and a line without `client` that has a `token_id` to no client. For the caller's own write it SHALL then give the fixed reason when the line or tool is not undoable, and only then check the reversed tool's scopes from a code table keyed by tool, never from the line.
+`write_undo { write_id }` SHALL reverse the caller's own earlier write by replaying its audit line, not the engine's undo stack. It SHALL first check, with one refusal text, that the write exists and is the caller's (`subject`, `user_id` and `client` all match; `unknown` never matches alone). A line without `client` SHALL belong to a client outside the `token:` namespace, and a line without `client` that has a `token_id` to no client. For the caller's own write it SHALL then give the fixed reason when the line or tool is not undoable, and only then check the reversed tool's scopes from a code table keyed by tool, never from the line.
 
 #### Scenario: Undo a batch of category changes
 - **GIVEN** a `write_update_transactions` call that changed the category of 23 transactions

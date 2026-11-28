@@ -1209,7 +1209,7 @@ export function registerUndoTools(
 ) {
   read(
     'list_writes',
-    "List this identity's own recent writes (not another's), newest first: write_id, time, tool, rows, status, whether undone and whether undoable (with a fixed reason when not). Use it to find a write_id after losing context. Reads the end of the audit log only.",
+    "List this client's own recent writes (not another's), newest first: write_id, time, tool, rows, status, whether undone and whether undoable (with a fixed reason when not). Use it to find a write_id after losing context. Reads the end of the audit log only.",
     { limit: z.number().int().min(1).max(50).optional() },
     async ({ limit = 20 }, log) => {
       const { byId, order } = readEntries(log);
@@ -1237,7 +1237,7 @@ export function registerUndoTools(
 
   tool(
     'write_undo',
-    "Undo one of this identity's earlier writes by its write_id (from the write's result or list_writes): transaction creates and updates, budget amounts (also copy last month and set to average), category and group creates and updates, payee creates, deletes of transactions, categories and category groups (sync first; the deleted rows come back with their ids), schedule creates and updates, paycheck creates, and category and group moves (sync first; the row goes back before its old next sibling, or is refused naming what changed). It restores the logged values and is refused, changing nothing, if any of them changed since or a created row is in use. A write can be undone once. Reversing a write needs the scopes that write needed. Paycheck creates are undone while no pay has posted. Paycheck skips, schedule and paycheck deletes and account tools are not undoable.",
+    "Undo one of this client's earlier writes by its write_id (from the write's result or list_writes): transaction creates and updates, budget amounts (also copy last month and set to average), category and group creates and updates, payee creates, deletes of transactions, categories and category groups (sync first; the deleted rows come back with their ids), schedule creates and updates, paycheck creates, and category and group moves (sync first; the row goes back before its old next sibling, or is refused naming what changed). It restores the logged values and is refused, changing nothing, if any of them changed since or a created row is in use. A write can be undone once. Reversing a write needs the scopes that write needed. Paycheck creates are undone while no pay has posted. Paycheck skips, schedule and paycheck deletes and account tools are not undoable.",
     {
       write_id: id,
       allow_reconciled: z.boolean().optional(),
