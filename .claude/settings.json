@@ -2,7 +2,8 @@
   "deniedMcpServers": [
     { "serverUrl": "https://*actual-mcp*" },
     { "serverUrl": "https://*.owl-becrux.ts.net/*" },
-    { "serverName": "actual-production" }
+    { "serverName": "actual-production" },
+    { "serverName": "actual-production-bridge" }
   ],
   "hooks": {
     "SessionStart": [
