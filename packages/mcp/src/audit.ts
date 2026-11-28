@@ -1,7 +1,7 @@
 import { closeSync, fchmodSync, openSync, writeSync } from 'fs';
 
-/** Who acted: the sync-server user id and the OAuth subject (`local` for stdio). Never a token. */
-export type Identity = { user_id: string; subject: string };
+/** Who acted: the sync-server user id, the OAuth subject (`local` for stdio) and, for an API token caller, its entry's id. Never a token or its digest. */
+export type Identity = { user_id: string; subject: string; token_id?: string };
 
 /** Written on every line: who acted, the scopes the connection held and, on the hosted entry, the grants file fingerprint. */
 export type AuditIdentity = Identity & { scopes: string[]; grant?: string };

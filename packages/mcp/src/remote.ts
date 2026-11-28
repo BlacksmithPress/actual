@@ -4,6 +4,7 @@ import net from 'net';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
+import { createTokenLookup } from './api-tokens';
 import { actingUserId } from './connection';
 import { createGrantsLookup } from './grants';
 import { OAUTH_ENDPOINTS } from './oauth';
@@ -12,8 +13,16 @@ import type { RemoteConfig } from './remote-config';
 import { scrubSecrets } from './sanitize';
 import { createServer } from './server';
 
-/** Who is calling. `subject` is the OAuth subject (an id, never a token); the OAuth server supplies it. */
-export type Caller = { clientId: string; subject?: string };
+/**
+ * Who is calling. `subject` is the OAuth subject (an id, never a token); the
+ * OAuth server supplies it. An API token caller also has its entry's id and expiry.
+ */
+export type Caller = {
+  clientId: string;
+  subject?: string;
+  tokenId?: string;
+  tokenExpiresAt?: string;
+};
 export type Authenticate = (
   req: IncomingMessage,
 ) => Caller | null | Promise<Caller | null>;
@@ -24,6 +33,8 @@ export type RemoteOptions = {
   oauth?: OAuthServer;
   /** Receives each access record; the default writes scrubbed JSON lines to stderr. */
   log?: (record: Record<string, unknown>) => void;
+  /** The token file's required owner; root (0) unless a test runs unprivileged. */
+  tokenOwnerUid?: number;
 };
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -217,9 +228,50 @@ export function createRecorder(
  */
 export function createRemoteHttpServer(
   config: RemoteConfig,
-  { authenticate: customAuthenticate, oauth, log }: RemoteOptions = {},
+  {
+    authenticate: customAuthenticate,
+    oauth,
+    log,
+    tokenOwnerUid = 0,
+  }: RemoteOptions = {},
 ) {
-  const authenticate = oauth ? oauth.authenticate : customAuthenticate;
+  const record = createRecorder(config, log);
+  const bearerAuth = oauth ? oauth.authenticate : customAuthenticate;
+  // Re-read on every call, so adding or revoking a token needs no restart.
+  const tokenFor = config.apiTokensFile
+    ? createTokenLookup(
+        config.apiTokensFile,
+        reason => record({ event: 'api_tokens', reason }),
+        { maxDays: config.apiTokenMaxDays ?? 365, ownerUid: tokenOwnerUid },
+      )
+    : undefined;
+  // An `amcp_` bearer goes to the token check only, anything else to OAuth.
+  // Only the Authorization header is read: a token in a URL never counts.
+  const authenticate: Authenticate | undefined =
+    bearerAuth || tokenFor
+      ? req => {
+          const match = (req.headers.authorization ?? '').match(
+            /^bearer (amcp_\S*)$/i,
+          );
+          if (!match) return bearerAuth ? bearerAuth(req) : null;
+          const found = tokenFor?.(match[1]);
+          if (!found) return null;
+          if (found.expired) {
+            record({
+              event: 'refused',
+              reason: 'token-expired',
+              token_id: found.entry.id,
+            });
+            return null;
+          }
+          return {
+            clientId: found.entry.client,
+            subject: config.oauth.idp.account,
+            tokenId: found.entry.id,
+            tokenExpiresAt: found.entry.expires_at,
+          };
+        }
+      : undefined;
   if (!LOOPBACK.includes(config.listen.host)) {
     if (!authenticate) {
       throw new Error(
@@ -240,7 +292,6 @@ export function createRemoteHttpServer(
     }
   }
 
-  const record = createRecorder(config, log);
   // Checked on every call, so a grant change applies without a restart.
   const grantFor = createGrantsLookup(
     config.grantsFile,
@@ -334,8 +385,10 @@ export function createRemoteHttpServer(
 
     let client = 'anonymous';
     let subject = 'anonymous';
+    let token: Pick<Caller, 'tokenId' | 'tokenExpiresAt'> = {};
     if (authenticate) {
-      const who = early ?? (await authenticate(req));
+      // `early` is null when a /mcp check already failed: never check twice.
+      const who = early !== undefined ? early : await authenticate(req);
       if (!who) {
         return refuse(
           res,
@@ -351,6 +404,7 @@ export function createRemoteHttpServer(
       }
       client = who.clientId;
       subject = who.subject ?? 'unknown';
+      token = who;
     }
     if (!perClient(`${rateKey}|${client}`)) {
       return refuse(res, 429, 'rate-client', client, { 'retry-after': '60' });
@@ -373,7 +427,12 @@ export function createRemoteHttpServer(
       timeoutMs: config.toolTimeoutMs,
       auditLog: config.auditLog,
       limits: config.limits,
-      identity: { user_id: actingUserId(), subject },
+      identity: {
+        user_id: actingUserId(),
+        subject,
+        ...(token.tokenId ? { token_id: token.tokenId } : {}),
+      },
+      tokenExpiresAt: token.tokenExpiresAt,
       // The token admits (`budget:read`); the grant decides what a call may do.
       grant: () => grantFor(subject, client),
       client,
@@ -386,6 +445,7 @@ export function createRemoteHttpServer(
           client,
           user_id: actingUserId(),
           subject,
+          ...(token.tokenId ? { token_id: token.tokenId } : {}),
         }),
     });
     const transport = new StreamableHTTPServerTransport({
