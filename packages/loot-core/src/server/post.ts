@@ -29,7 +29,8 @@ function throwIfNot200(res: Response, text: string) {
       res.headers.has(header),
     );
 
-    if (tunnelError) {
+    // Fork (sc-5739): a proxy's gateway error means the sync server is down
+    if (tunnelError || [502, 503, 504].includes(res.status)) {
       // Tunnel errors are present when the tunnel is active and the server is not reachable e.g. server is offline
       // When we experience a tunnel error we treat it as a network failure
       throw new PostError('network-failure');

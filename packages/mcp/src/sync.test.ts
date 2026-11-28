@@ -214,3 +214,21 @@ describe('The stdio schedule', () => {
     expect(syncStatus().last_success! > good!).toBe(true);
   });
 });
+
+it('A failed sync_budget brings the next sync forward', async () => {
+  fixture = await buildFixtureBudget({ count: 1 });
+  recordLoaded();
+  const sync = vi.spyOn(api, 'sync').mockResolvedValue(undefined);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const stop = startRetrySchedule(syncNow, 60_000);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(sync).toHaveBeenCalledTimes(1);
+  // A tool call's sync fails because the server is down
+  sync.mockRejectedValueOnce(unreachable());
+  await expect(syncNow()).rejects.toThrow();
+  expect(sync).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(5_100);
+  stop();
+  expect(sync).toHaveBeenCalledTimes(3);
+  expect(syncStatus().last_attempt_failed).toBe(false);
+});

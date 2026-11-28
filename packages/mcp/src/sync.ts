@@ -20,6 +20,8 @@ const fresh = (): SyncState => ({
 
 let state = fresh();
 let queue: Promise<unknown> = Promise.resolve();
+/** Told of every failed sync, so the stdio schedule can try again sooner. */
+let onSyncFailed: ((error: unknown) => void) | undefined;
 /** The call time bound: a sync still running after it is reported as failed. */
 let boundMs = 30_000;
 
@@ -64,6 +66,7 @@ export function syncNow(): Promise<void> {
       recordSync(true);
     } catch (error) {
       recordSync(false);
+      onSyncFailed?.(error);
       throw error;
     } finally {
       clearTimeout(hung);
@@ -106,30 +109,48 @@ export function startRetrySchedule(
   let delay = retryMs;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  let running = false;
   const next = (ms: number) => {
     if (stopped) return;
+    clearTimeout(timer);
     timer = setTimeout(run, ms);
   };
+  /** Schedules the next try after a failure. */
+  const afterFailure = (error: unknown) => {
+    const { category, retryable } = classify(error);
+    if (category === 'unreachable' || category === 'timeout') {
+      next(Math.min(delay, intervalMs));
+      delay = Math.min(delay * 2, intervalMs);
+    } else {
+      delay = retryMs;
+      next(retryable ? retryMs : intervalMs);
+    }
+  };
   async function run() {
+    running = true;
     try {
       await step();
       delay = retryMs;
       next(intervalMs);
     } catch (error) {
-      const { category, retryable } = classify(error);
-      if (category === 'unreachable' || category === 'timeout') {
-        next(Math.min(delay, intervalMs));
-        delay = Math.min(delay * 2, intervalMs);
-      } else {
-        delay = retryMs;
-        next(retryable ? retryMs : intervalMs);
-      }
+      afterFailure(error);
+    } finally {
+      running = false;
     }
   }
+  // A failed `sync_budget` call brings the next sync forward too (its own failures are handled above)
+  const brought = (error: unknown) => {
+    const { category } = classify(error);
+    if (!running && (category === 'unreachable' || category === 'timeout')) {
+      afterFailure(error);
+    }
+  };
+  onSyncFailed = brought;
   next(0);
   return () => {
     stopped = true;
     clearTimeout(timer);
+    if (onSyncFailed === brought) onSyncFailed = undefined;
   };
 }
 

@@ -231,7 +231,9 @@ describe('The stdio MCP server never serves production with an administrator tok
     });
     expect(open).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
-    expect((await call('list_accounts')).text).toMatch(/category=unreachable/);
+    const res = await call('list_accounts');
+    expect(res.text).toMatch(/category=unreachable/);
+    expect(res.text).not.toMatch(/\.\./);
   });
 
   it('BASIC loads', async () => {
@@ -304,9 +306,12 @@ describe('One writes instance per data directory', () => {
       );
       p.kill(signal);
       await vi.waitFor(() => expect(open).toHaveBeenCalled(), {
-        timeout: 3000,
+        timeout: 10_000,
       });
-      await vi.waitFor(() => expect(syncStatus().loaded).toBe(true));
+      // Building the fixture budget is slow when the whole suite runs at once
+      await vi.waitFor(() => expect(syncStatus().loaded).toBe(true), {
+        timeout: 10_000,
+      });
     },
   );
 

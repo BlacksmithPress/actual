@@ -31,6 +31,6 @@ Not in this change: a bridge to the hosted connector (sc-5775); running stdio ag
 
 ## Impact
 
-- **MCP code only** (`packages/mcp/src`): `index.ts`, `server.ts`, `connection.ts`, `sync.ts`, `production-guard.ts`, `write-lock.ts`, `config.ts`, `tools/write/shared.ts`, `README.md`. No loot-core or API change.
+- **MCP code only** (`packages/mcp/src`): `index.ts`, `server.ts`, `connection.ts`, `sync.ts`, `production-guard.ts`, `write-lock.ts`, `config.ts`, `tools/write/shared.ts`, `README.md`, plus `loader.ts` and `instance-lock.ts`. One loot-core change: `server/post.ts` reports a proxy's 502, 503 or 504 with a non-JSON body as `network-failure`, as it already does for a tunnel error, so design D5 can call it `unreachable`. No API change.
 - **Behavior change:** a stdio client now sees a running server where it used to see a start failure; stdio on production with a password is refused.
 - **Reviews:** Architect and Product Owner (spec); Tester and Security Analyst (implementation: auth).

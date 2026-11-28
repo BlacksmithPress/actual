@@ -91,7 +91,7 @@ export async function runStdio(
         const { category, retryable } = classify(error);
         gate = failure(
           // Only our own fixed text is shown; an engine message could hold a URL
-          `The budget is not loaded: ${error instanceof Refusal ? error.message : 'the load failed'}. Nothing changed.`,
+          `The budget is not loaded: ${error instanceof Refusal ? error.message.replace(/\.$/, '') : 'the load failed'}. Nothing changed.`,
           category,
           retryable,
         );

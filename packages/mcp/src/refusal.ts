@@ -35,9 +35,8 @@ const REJECTED = new Set([
 
 /**
  * The category of any error a call can end with; an unknown cause has none
- * and is not retryable. `internal` is the engine's name for a 500.
- * shortcut: another 5xx with a non-JSON body reaches us as its body text, so
- * it has no category; read the status in the engine if a proxy's 502 is seen.
+ * and is not retryable. `internal` is the engine's name for a 500; a proxy's
+ * 502, 503 or 504 reaches us as `network-failure`.
  */
 export function classify(error: unknown): {
   category?: Category;

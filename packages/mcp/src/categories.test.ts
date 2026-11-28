@@ -133,6 +133,24 @@ describe("The engine's reasons", () => {
     ).toEqual({ category: 'session_expired', retryable: false });
   });
 
+  it.each([502, 503, 504])(
+    "A proxy's %i while the sync server is down is unreachable",
+    async status => {
+      server = createServer((_req, res) => {
+        res.statusCode = status;
+        res.setHeader('content-type', 'text/html');
+        res.end('<html><body>Bad Gateway</body></html>');
+      });
+      await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
+      expect(
+        await codeOf({
+          serverURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          password: 'pw',
+        }),
+      ).toEqual({ category: 'unreachable', retryable: true });
+    },
+  );
+
   it('A wrong password is refused', async () => {
     server = createServer((_req, res) => {
       res.statusCode = 400;
