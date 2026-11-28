@@ -138,6 +138,10 @@ export function createCheckedFile<T>(
   check: (stat: Stats) => void,
 ) {
   let last: { stat: Stats; value: T; fingerprint: string } | undefined;
+  // An invalid file is not re-read on every request, only once it changes
+  let invalid: Stats | undefined;
+  const same = (a: Stats, b: Stats) =>
+    a.mtimeMs === b.mtimeMs && a.size === b.size && a.ino === b.ino;
   return () => {
     if (!path) throw new Closed(`${envName} is not set`);
     let stat: Stats;
@@ -154,13 +158,9 @@ export function createCheckedFile<T>(
     if (writable(dirname(path))) {
       throw new Closed(`the ${name} directory is writable`);
     }
-    if (
-      last &&
-      last.stat.mtimeMs === stat.mtimeMs &&
-      last.stat.size === stat.size &&
-      last.stat.ino === stat.ino
-    ) {
-      return last;
+    if (last && same(last.stat, stat)) return last;
+    if (invalid && same(invalid, stat)) {
+      throw new Closed(`the ${name} file is invalid`);
     }
     let fd: number;
     try {
@@ -182,6 +182,7 @@ export function createCheckedFile<T>(
       try {
         value = parse(bytes);
       } catch {
+        invalid = opened;
         throw new Closed(`the ${name} file is invalid`);
       }
       last = {
