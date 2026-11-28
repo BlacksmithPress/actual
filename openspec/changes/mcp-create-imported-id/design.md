@@ -11,11 +11,11 @@ Read at `development` 3b5d7f825:
 
 ### D1. Filter in the MCP, keep `addTransactions`
 
-`importTransactions` is rejected: it would change existing rows and would treat rows as duplicates without a matching id, which breaks "behaves as today" and "no fuzzy matching". Instead the tool queries the account's transactions whose `imported_id` is in the batch, drops those rows and repeated ones, and passes the rest to `addTransactions`. Rules, payees and cleared stay as today.
+`importTransactions` is rejected: it would change existing rows and would treat rows as duplicates without a matching id, which breaks "behaves as today" and "no fuzzy matching". Instead the tool reads the account's transactions that have an `imported_id`, matches them against the batch in code, drops the matching rows and repeated ones, and passes the rest to `addTransactions`. Rules, payees and cleared stay as today.
 
 ### D2. What counts as existing
 
-A transaction in the same account, not deleted, with exactly the same `imported_id` (case-sensitive, no trimming), whatever its date or amount. The query uses `splits: 'all'`: the default hides split parents, which carry the id. A deleted transaction does not count, so a row created, undone and resent is created again. `imported_id` is 1 to 200 characters.
+A transaction in the same account, not deleted, with exactly the same `imported_id` (case-sensitive, no trimming), whatever its date or amount. The query uses `splits: 'all'`: the default hides split parents, which carry the id. A deleted transaction does not count, so a row created, undone and resent is created again. `imported_id` is 1 to 200 characters of well-formed Unicode; an unpaired surrogate is refused, because it would be stored altered and never match again.
 
 ### D3. Sync, check and write under one lock
 
@@ -38,6 +38,7 @@ The attempt line's `changes` hold only the rows to be created (so undo is unchan
 - On a bank-linked account, a later bank sync may fuzzy-match a created transaction and replace its `imported_id` with the bank's. A resend after that creates it again.
 - The stdio and hosted entries have separate copies and locks. The same batch sent to both at the same moment can be created twice.
 - A resend creates a deleted transaction again, also on an account where the app is set not to reimport deleted ones (`sync-reimport-deleted-<account>`).
+- A transaction moved to another account no longer counts for its first account, so a resend there creates it again.
 - A rule cannot move a new row to another account: `addTransactions` sets the account after the rules run.
 - A rule that deletes a new transaction leaves nothing to match, so a resend runs the rule again; nothing visible is duplicated.
 - An `imported_id` equal to one a bank or file import used in that account is skipped as a duplicate.

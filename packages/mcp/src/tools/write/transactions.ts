@@ -3,8 +3,9 @@ import { z } from 'zod';
 
 import type { AuditChange } from '#audit';
 import type { Limits } from '#limits';
-import { Refusal } from '#refusal';
+import { classify, failure, Refusal } from '#refusal';
 import { withText } from '#sanitize';
+import { syncNow } from '#sync';
 import { date, money } from '#tools/read/shared';
 
 import {
@@ -67,6 +68,76 @@ async function names(table: 'categories' | 'payees', ids: unknown[]) {
   return new Map<string, unknown>(data.map(r => [r.id, r.name]));
 }
 
+// An unpaired surrogate is stored altered, so it would never match again
+const importedId = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine(s => !/\p{Surrogate}/u.test(s), 'must be well-formed Unicode');
+
+/** Syncs, so the duplicate check sees rows another copy pushed; a failed sync refuses the call. */
+async function syncBeforeCheck() {
+  try {
+    await syncNow();
+  } catch (error) {
+    const { category, retryable } = classify(error);
+    throw failure(
+      'Could not sync before checking for duplicates. Nothing changed.',
+      category,
+      retryable,
+    );
+  }
+}
+
+type Skipped = { index: number; imported_id: string } & (
+  | { transaction_id: string }
+  | { same_as_index: number }
+);
+
+/**
+ * The rows to create, and those skipped because a live transaction of the
+ * account, or an earlier row, has their `imported_id`.
+ */
+async function splitDuplicates<T extends { imported_id?: string }>(
+  account: string,
+  rows: T[],
+) {
+  const fresh: T[] = [];
+  const skipped: Skipped[] = [];
+  if (rows.every(r => r.imported_id === undefined)) {
+    return { fresh: rows, skipped };
+  }
+  // Matched in code, so each id compares exactly as sent
+  const { data } = (await api.runQuery(
+    api
+      .q('transactions')
+      .filter({ account, imported_id: { $ne: null } })
+      // The default hides split parents, which carry the id
+      .options({ splits: 'all' })
+      .select(['id', 'imported_id']),
+  )) as { data: Array<{ id: string; imported_id: string }> };
+  const existing = new Map(data.map(t => [t.imported_id, t.id]));
+  const seen = new Map<string, number>();
+  rows.forEach((r, index) => {
+    const { imported_id } = r;
+    if (imported_id === undefined) {
+      fresh.push(r);
+      return;
+    }
+    const transaction_id = existing.get(imported_id);
+    const same_as_index = seen.get(imported_id);
+    if (transaction_id !== undefined) {
+      skipped.push({ index, transaction_id, imported_id });
+    } else if (same_as_index !== undefined) {
+      skipped.push({ index, same_as_index, imported_id });
+    } else {
+      seen.set(imported_id, index);
+      fresh.push(r);
+    }
+  });
+  return { fresh, skipped };
+}
+
 function rowOut(t: Row) {
   return withText(
     {
@@ -86,7 +157,7 @@ export function registerTransactionWriteTools(
 ) {
   tool(
     'write_create_transactions',
-    `Create up to ${limits.maxRows} transactions in one account. account_id, payee_id and category_id must be ids from the read tools, never names. Amounts are integer cents (negative for spending). Returns the created rows.`,
+    `Create up to ${limits.maxRows} transactions in one account. account_id, payee_id and category_id must be ids from the read tools, never names. Amounts are integer cents (negative for spending). Give each row your own imported_id (prefixed with your job's name) to make a resend safe: the call syncs first and skips a row whose imported_id is already on a transaction of that account, or on an earlier row of the call, changing nothing existing; after a timeout, resend the same batch. Returns the created rows and, in \`duplicates\`, each skipped row's position.`,
     {
       account_id: id,
       transactions: z
@@ -98,6 +169,7 @@ export function registerTransactionWriteTools(
               payee_id: id.optional(),
               category_id: id.optional(),
               notes: notes.optional(),
+              imported_id: importedId.optional(),
             })
             .strict(),
         )
@@ -110,6 +182,15 @@ export function registerTransactionWriteTools(
         requireAmount(t.amount);
         requireDate(t.date);
       }
+      if (auditLog.call) {
+        auditLog.call.resendable = transactions.every(
+          t => t.imported_id !== undefined,
+        );
+      }
+      // Before the read-back's snapshot, or synced rows would count as created
+      if (transactions.some(t => t.imported_id !== undefined)) {
+        await syncBeforeCheck();
+      }
       await requireIds('accounts', [account_id]);
       await requireIds(
         'payees',
@@ -119,20 +200,25 @@ export function registerTransactionWriteTools(
         'categories',
         transactions.flatMap(t => (t.category_id ? [t.category_id] : [])),
       );
+      const { fresh, skipped } = await splitDuplicates(
+        account_id,
+        transactions,
+      );
       await refuseCategorizingMovedHistory(
-        transactions
+        fresh
           .filter(t => t.category_id)
           .map(t => ({ id: '', account: account_id, date: t.date })),
       );
       const existing = new Set(
         (await rowsWhere({ account: account_id })).map(t => t.id),
       );
-      const rows = transactions.map(t => ({
+      const rows = fresh.map(t => ({
         date: t.date,
         amount: t.amount,
         payee: t.payee_id,
         category: t.category_id,
         notes: t.notes,
+        imported_id: t.imported_id,
       }));
 
       let created: Row[] = [];
@@ -148,8 +234,10 @@ export function registerTransactionWriteTools(
             before: null,
             after: row,
           })),
+          ...(skipped.length > 0 ? { skipped } : {}),
         },
         async () => {
+          if (rows.length === 0) return { applied: [], created: [] };
           await api.addTransactions(account_id, rows);
           // shortcut: the API returns no ids, so a read-back diff finds them;
           // upgrade if addTransactions ever returns the created ids. A failed
@@ -168,6 +256,15 @@ export function registerTransactionWriteTools(
         async () => ({
           account_id,
           items: created.map(rowOut),
+          // The id string is not echoed: the caller has it
+          ...(skipped.length > 0
+            ? {
+                duplicates: skipped.map(s => ({
+                  ...s,
+                  imported_id: undefined,
+                })),
+              }
+            : {}),
           ...(readBack
             ? {}
             : {
