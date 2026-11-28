@@ -10,6 +10,7 @@ import * as db from '#server/db';
 import * as encryption from '#server/encryption';
 import { mutator, runMutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
+import { isReadOnly } from '#server/read-only';
 import { getServer } from '#server/server-config';
 import { batchMessages } from '#server/sync';
 import { undoable, withUndo } from '#server/undo';
@@ -336,6 +337,10 @@ async function uploadAttachment(
   data: Uint8Array,
   getLimitMB?: () => Promise<number>,
 ): Promise<StoredAttachment | { error: AttachmentAddError; limitMB?: number }> {
+  // The upload is a server write the read-only message guard would not stop
+  if (isReadOnly()) {
+    return { error: 'upload-failed' };
+  }
   const checked = await validateAttachment(remote, data, getLimitMB);
   if ('error' in checked) {
     return checked;

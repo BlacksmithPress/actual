@@ -54,6 +54,7 @@ const NEEDS: Record<string, Scope[]> = {
   write_set_budget_amount: ['budget:write'],
   write_set_budget_amounts: ['budget:write'],
   write_apply_budget_templates: ['budget:write'],
+  write_attach_document: ['transactions:write'],
   write_copy_budget_month: ['budget:write'],
   write_set_budget_to_average: ['budget:write'],
   write_set_budget_carryover: ['budget:write'],

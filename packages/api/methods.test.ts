@@ -2299,6 +2299,7 @@ describe('API fork handlers', () => {
 // shortcut: a fixed list, so a new fork handler must be added here; sc-1570's
 // coverage manifest finds new handlers by scanning.
 const FORK_HANDLER_METHODS = {
+  'transaction-attachment-add': 'addTransactionAttachment',
   'paychecks-get': 'getPaychecks',
   'paycheck-create': 'createPaycheck',
   'paycheck-update': 'updatePaycheck',

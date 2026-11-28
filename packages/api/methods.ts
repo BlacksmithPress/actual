@@ -701,3 +701,16 @@ export function updateBusinessCalendar(
 export function deleteBusinessCalendar(id: BusinessCalendarEntity['id']) {
   return send('business-calendar-delete', { id });
 }
+
+/**
+ * Attaches a document to a transaction by the app's own attach (type, size,
+ * quota, encryption, upload, then the row; a split line's goes to its
+ * parent). Resolves with `{ attachment }` or `{ error, limitMB? }`.
+ */
+export function addTransactionAttachment(args: {
+  transactionId: string;
+  name: string;
+  data: Uint8Array;
+}) {
+  return send('transaction-attachment-add', args);
+}

@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, realpathSync, rmdirSync, statSync } from 'fs';
 import { homedir } from 'os';
 import { basename, dirname, join, resolve, sep } from 'path';
 
+import { attachMaxBytes, loadAttachDirs } from './attach-file';
+import type { AttachOptions } from './attach-file';
 import { parseScopes, SCOPES } from './grants';
 import type { Grant } from './grants';
 import { DEFAULT_LIMITS, loadLimits } from './limits';
@@ -70,6 +72,8 @@ export type McpConfig = {
   toolTimeoutMs: number;
   /** How often the loaded budget syncs (`ACTUAL_MCP_SYNC_INTERVAL_SECONDS`). */
   syncIntervalMs: number;
+  /** `write_attach_document`: `ACTUAL_MCP_ATTACH_MAX_MB` and `ACTUAL_MCP_ATTACH_DIRS`. */
+  attach?: AttachOptions;
 };
 
 type Env = Record<string, string | undefined>;
@@ -282,6 +286,10 @@ export function loadConfig(
         300,
         'ACTUAL_MCP_SYNC_INTERVAL_SECONDS',
       ) * 1000,
+    attach: {
+      maxBytes: attachMaxBytes(env),
+      dirs: loadAttachDirs(env),
+    },
   };
 }
 

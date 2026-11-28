@@ -5,6 +5,7 @@ import net from 'net';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 import { createTokenLookup } from './api-tokens';
+import { base64Length, DEFAULT_ATTACH } from './attach-file';
 import { actingUserId } from './connection';
 import { createGrantsLookup } from './grants';
 import { OAUTH_ENDPOINTS } from './oauth';
@@ -170,29 +171,94 @@ function hostName(header: string | undefined) {
   return host.toLowerCase();
 }
 
-function readBody(req: IncomingMessage) {
-  return new Promise<unknown>((resolve, reject) => {
+/** Why a body was not read: the status to answer, and whether the client may still be sending. */
+class BodyRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    readonly sending: boolean,
+  ) {
+    super(reason);
+  }
+}
+
+/**
+ * Reads at most `cap` bytes of JSON. Crossing `MAX_BODY_BYTES` calls
+ * `onLarge`, which may refuse (429) and returns the time the rest may take
+ * (408 after it). Resolves with the value and whether the body was large.
+ */
+function readBody(req: IncomingMessage, cap: number, onLarge: () => number) {
+  return new Promise<{ value: unknown; large: boolean }>((resolve, reject) => {
     let size = 0;
+    let large = false;
+    let done = false;
+    let timer: NodeJS.Timeout | undefined;
     const chunks: Buffer[] = [];
+    const stop = (error: BodyRefused) => {
+      done = true;
+      clearTimeout(timer);
+      chunks.length = 0;
+      reject(error);
+    };
     req.on('data', (chunk: Buffer) => {
+      if (done) return;
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error('too large'));
-        req.destroy();
-        return;
+      if (size > cap) return stop(new BodyRefused(413, 'body-size', true));
+      if (!large && size > MAX_BODY_BYTES) {
+        large = true;
+        try {
+          const ms = onLarge();
+          timer = setTimeout(
+            () => stop(new BodyRefused(408, 'body-timeout', true)),
+            ms,
+          );
+        } catch (error) {
+          return stop(error as BodyRefused);
+        }
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        resolve({
+          value: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+          large,
+        });
       } catch {
-        reject(new Error('bad json'));
+        reject(new BodyRefused(400, 'body', false));
       }
     });
-    req.on('error', reject);
+    req.on('error', () => {
+      if (!done) stop(new BodyRefused(400, 'body', false));
+    });
   });
 }
+
+/** How long a refused client still sending may go on before its socket is closed. */
+const LINGER_MS = 5_000;
+
+/**
+ * Lets a client that is still sending read its refusal: the rest of its body
+ * is read and dropped, and the socket half-closed after the answer, never
+ * reset (a reset can drop the answer unread). Closed for good after LINGER_MS.
+ */
+function linger(req: IncomingMessage) {
+  const socket = req.socket;
+  // Node destroys a `connection: close` socket once the answer is written
+  socket.destroySoon = () => void socket.end();
+  req.resume();
+  setTimeout(() => socket.destroy(), LINGER_MS).unref();
+}
+
+/** The only call a body over MAX_BODY_BYTES may be: one attach, never in a batch. */
+const isAttachCall = (body: unknown) =>
+  !Array.isArray(body) &&
+  (body as { method?: unknown })?.method === 'tools/call' &&
+  (body as { params?: { name?: unknown } }).params?.name ===
+    'write_attach_document';
 
 function send(
   res: ServerResponse,
@@ -316,6 +382,12 @@ export function createRemoteHttpServer(
     config.rate.windowMs,
     MAX_SOURCES,
   );
+  // Bodies over MAX_BODY_BYTES held now, by client (design D6): bounds memory
+  const large = config.largeBodies ?? { maxConcurrent: 2, timeoutMs: 60_000 };
+  const largeHeld = new Set<string>();
+  // The hosted entry never reads a caller's file
+  const attach = { ...(config.attach ?? DEFAULT_ATTACH), hosted: true };
+  const attachCap = base64Length(attach.maxBytes) + MAX_BODY_BYTES;
   let warnedUnresolved = false;
   const refuse = (
     res: ServerResponse,
@@ -415,16 +487,43 @@ export function createRemoteHttpServer(
       return refuse(res, 405, 'method', client, { allow: 'POST' });
     }
 
+    // Read before the body: only a caller who may attach sends a large one
+    const grant = grantFor(subject, client);
+    const cap = grant.scopes.includes('transactions:write')
+      ? attachCap
+      : MAX_BODY_BYTES;
     let body: unknown;
     try {
-      body = await readBody(req);
-    } catch {
-      return refuse(res, 400, 'body', client);
+      const read = await readBody(req, cap, () => {
+        if (largeHeld.has(client) || largeHeld.size >= large.maxConcurrent) {
+          throw new BodyRefused(429, 'large-body-busy', true);
+        }
+        largeHeld.add(client);
+        res.on('close', () => largeHeld.delete(client));
+        record({ event: 'large_body', client });
+        return large.timeoutMs;
+      });
+      if (read.large && !isAttachCall(read.value)) {
+        return refuse(res, 413, 'large-body-not-attach', client);
+      }
+      body = read.value;
+    } catch (error) {
+      const refused =
+        error instanceof BodyRefused
+          ? error
+          : new BodyRefused(400, 'body', false);
+      if (!refused.sending) return refuse(res, 400, 'body', client);
+      linger(req);
+      return refuse(res, refused.status, refused.reason, client, {
+        connection: 'close',
+        ...(refused.status === 429 ? { 'retry-after': '60' } : {}),
+      });
     }
 
     // Stateless: a fresh server and transport per request, nothing kept.
     const mcp = createServer(config.secrets, {
       timeoutMs: config.toolTimeoutMs,
+      attach,
       auditLog: config.auditLog,
       limits: config.limits,
       identity: {

@@ -4,7 +4,7 @@ import { join } from 'path';
 
 import * as api from '@actual-app/api';
 
-import { closeBudget, initEngine } from './connection';
+import { closeBudget, initEngine, internal } from './connection';
 
 export type FixtureTransaction = {
   payee_name?: string;
@@ -16,13 +16,24 @@ export type FixtureTransaction = {
  * Builds a throwaway budget in a temp data directory through the real API
  * (no sync server): one on-budget account "Checking" with `count`
  * transactions, one category and one payee. Call `cleanup` when done.
+ * With `serverURL` the session is signed in there and the budget has a cloud
+ * file id, so documents can be attached (see attachment-server.ts).
  */
 export async function buildFixtureBudget({
   count = 3,
   overrides = {},
-}: { count?: number; overrides?: FixtureTransaction } = {}) {
+  serverURL,
+}: {
+  count?: number;
+  overrides?: FixtureTransaction;
+  serverURL?: string;
+} = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'actual-mcp-fixture-'));
-  await initEngine({ dataDir });
+  await initEngine(
+    serverURL
+      ? { dataDir, serverURL, sessionToken: 'fixture-token' }
+      : { dataDir },
+  );
   let accountId = '';
   await api.runImport('fixture', async () => {
     accountId = await api.createAccount({ name: 'Checking', offbudget: false });
@@ -40,6 +51,9 @@ export async function buildFixtureBudget({
       })),
     );
   });
+  if (serverURL) {
+    await internal()?.send('save-prefs', { cloudFileId: 'fixture-cloud-file' });
+  }
   return {
     dataDir,
     accountId,

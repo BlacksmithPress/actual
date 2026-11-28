@@ -90,13 +90,13 @@
     "tool": "write_move_on_budget"
   },
   "transaction-attachment-add": {
-    "skip": "No MCP tool: the read tool lists metadata only (list_transaction_attachments); the write tool is sc-2665"
+    "tool": "write_attach_document"
   },
   "transaction-attachment-check": {
     "skip": "Validate-only helper for the add form's pick; no MCP tool (sc-2622)"
   },
   "transaction-attachments-add-batch": {
-    "skip": "Attaches the documents held by the add form; no MCP tool: the read tool lists metadata only (list_transaction_attachments); the write tool is sc-2665"
+    "skip": "Attaches the documents held by the add form; MCP attaches one document per call with write_attach_document"
   },
   "transaction-attachment-open": {
     "skip": "Returns document content; MCP lists metadata only (list_transaction_attachments)"
@@ -376,5 +376,8 @@
   },
   "createPayee": {
     "tool": "write_create_payee"
+  },
+  "addTransactionAttachment": {
+    "tool": "write_attach_document"
   }
 }

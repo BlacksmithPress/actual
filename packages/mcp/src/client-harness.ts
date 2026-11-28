@@ -5,6 +5,7 @@ import { join } from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
+import type { AttachOptions } from './attach-file';
 import type { Identity } from './audit';
 import { buildFixtureBudget } from './fixture';
 import { SCOPES } from './grants';
@@ -29,7 +30,10 @@ export async function startHarness(
     client: clientId,
     limits,
     timeoutMs,
+    attach,
   }: {
+    /** `write_attach_document`'s settings; the server's default when not given. */
+    attach?: AttachOptions;
     /** The call time bound; the server's default when not given. */
     timeoutMs?: number;
     writes?: boolean;
@@ -59,6 +63,7 @@ export async function startHarness(
       client: as,
       limits: { ...DEFAULT_LIMITS, ...limits },
       timeoutMs,
+      attach,
     }).connect(serverT);
     const client = new Client({ name: 'test', version: '0' });
     await client.connect(clientT);
