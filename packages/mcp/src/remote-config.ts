@@ -32,6 +32,10 @@ export type RemoteConfig = McpConfig & {
   production?: boolean;
   /** The grants file (`ACTUAL_MCP_GRANTS_FILE`); without one every connection is read-only. */
   grantsFile?: string;
+  /** The API token file (`ACTUAL_MCP_API_TOKENS_FILE`); unset turns API tokens off. */
+  apiTokensFile?: string;
+  /** How far ahead a token entry may expire (`ACTUAL_MCP_API_TOKEN_MAX_DAYS`). */
+  apiTokenMaxDays?: number;
 };
 
 type Env = Record<string, string | undefined>;
@@ -104,6 +108,23 @@ export function loadRemoteConfig(env: Env, argv: string[] = []): RemoteConfig {
       );
     }
   }
+
+  const apiTokensFile = env.ACTUAL_MCP_API_TOKENS_FILE || undefined;
+  // Grants and audit lines are keyed by the provider's subject (design D12).
+  if (apiTokensFile && (env.ACTUAL_MCP_ALLOWED_ACCOUNT ?? '').includes('@')) {
+    throw new Error(
+      'API tokens need the allowed account as a provider subject identifier, not an email address.',
+    );
+  }
+  // Token client ids are their own namespace (design D6).
+  if ((env.ACTUAL_MCP_CLIENT_ID ?? '').startsWith('token:')) {
+    throw new Error('ACTUAL_MCP_CLIENT_ID may not start with token:.');
+  }
+  const apiTokenMaxDays = positiveInt(
+    env.ACTUAL_MCP_API_TOKEN_MAX_DAYS,
+    365,
+    'ACTUAL_MCP_API_TOKEN_MAX_DAYS',
+  );
 
   const { password, sessionToken } = resolveCredential(
     env,
@@ -215,6 +236,8 @@ export function loadRemoteConfig(env: Env, argv: string[] = []): RemoteConfig {
     limits: loadLimits(env, 'ACTUAL_MCP_'),
     production,
     grantsFile: env.ACTUAL_MCP_GRANTS_FILE || undefined,
+    apiTokensFile,
+    apiTokenMaxDays,
     auditLog: `${dataDir}.audit.jsonl`,
     secrets: [
       password,

@@ -121,38 +121,38 @@ function writable(path: string) {
   }
 }
 
-class Closed extends Error {}
+export class Closed extends Error {}
 
 /**
- * The hosted entry's grant lookup. Every call checks the file (no symlink, not
- * writable by this process, nor its directory), reuses the last good read when
- * mtime, size and inode match, and otherwise reads and hashes it through one
- * descriptor. Anything wrong fails closed to `budget:read`, and each new reason
- * goes to `warn` once (never the file's contents).
+ * Reads a root-managed file the hosted entry re-reads on every call. Every call
+ * checks it (no symlink, a regular file, `check`, not in a directory this
+ * process can write), reuses the last good read when mtime, size and inode
+ * match, and otherwise reads and parses it through one descriptor. Throws
+ * `Closed` with a fixed reason (never the file's contents).
  */
-export function createGrantsLookup(
+export function createCheckedFile<T>(
   path: string | undefined,
-  warn: (reason: string) => void,
-  limits: Limits = DEFAULT_LIMITS,
+  name: string,
+  envName: string,
+  parse: (bytes: Buffer) => T,
+  check: (stat: Stats) => void,
 ) {
-  let last: { stat: Stats; rows: GrantRow[]; fingerprint: string } | undefined;
-  let lastReason: string | undefined;
-
-  function read() {
-    if (!path) throw new Closed('ACTUAL_MCP_GRANTS_FILE is not set');
+  let last: { stat: Stats; value: T; fingerprint: string } | undefined;
+  return () => {
+    if (!path) throw new Closed(`${envName} is not set`);
     let stat: Stats;
     try {
       stat = lstatSync(path);
     } catch {
-      throw new Closed('the grants file is missing or unreadable');
+      throw new Closed(`the ${name} file is missing or unreadable`);
     }
     if (stat.isSymbolicLink() || !stat.isFile()) {
-      throw new Closed('the grants file is a symlink or not a regular file');
+      throw new Closed(`the ${name} file is a symlink or not a regular file`);
     }
-    if (writable(path)) throw new Closed('the grants file is writable');
+    check(stat);
     // Replacing a file needs only a writable directory.
     if (writable(dirname(path))) {
-      throw new Closed('the grants directory is writable');
+      throw new Closed(`the ${name} directory is writable`);
     }
     if (
       last &&
@@ -166,7 +166,7 @@ export function createGrantsLookup(
     try {
       fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     } catch {
-      throw new Closed('the grants file is missing or unreadable');
+      throw new Closed(`the ${name} file is missing or unreadable`);
     }
     try {
       const opened = fstatSync(fd);
@@ -175,18 +175,18 @@ export function createGrantsLookup(
         opened.ino !== stat.ino ||
         opened.dev !== stat.dev
       ) {
-        throw new Closed('the grants file changed while it was read');
+        throw new Closed(`the ${name} file changed while it was read`);
       }
       const bytes = readFileSync(fd);
-      let rows: GrantRow[];
+      let value: T;
       try {
-        rows = parseGrantsFile(bytes, limits);
+        value = parse(bytes);
       } catch {
-        throw new Closed('the grants file is invalid');
+        throw new Closed(`the ${name} file is invalid`);
       }
       last = {
         stat: opened,
-        rows,
+        value,
         fingerprint: createHash('sha256')
           .update(bytes)
           .digest('hex')
@@ -196,10 +196,34 @@ export function createGrantsLookup(
     } finally {
       closeSync(fd);
     }
-  }
+  };
+}
+
+/**
+ * The hosted entry's grant lookup, through `createCheckedFile`; the grants file
+ * must also not be writable by this process. Anything wrong fails closed to
+ * `budget:read`, and each new reason goes to `warn` once.
+ */
+export function createGrantsLookup(
+  path: string | undefined,
+  warn: (reason: string) => void,
+  limits: Limits = DEFAULT_LIMITS,
+) {
+  const read = createCheckedFile(
+    path,
+    'grants',
+    'ACTUAL_MCP_GRANTS_FILE',
+    bytes => parseGrantsFile(bytes, limits),
+    () => {
+      if (path && writable(path)) {
+        throw new Closed('the grants file is writable');
+      }
+    },
+  );
+  let lastReason: string | undefined;
 
   return (subject: string, client: string): Grant => {
-    let file: { rows: GrantRow[]; fingerprint: string };
+    let file: { value: GrantRow[]; fingerprint: string };
     try {
       file = read();
       lastReason = undefined;
@@ -212,7 +236,7 @@ export function createGrantsLookup(
       }
       return FAIL_CLOSED;
     }
-    const mine = file.rows.filter(g => g.subject === subject);
+    const mine = file.value.filter(g => g.subject === subject);
     const match =
       mine.find(g => g.client === client) ?? mine.find(g => g.client === '*');
     return {

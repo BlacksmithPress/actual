@@ -484,13 +484,51 @@ administrator or it cannot be validated. A loopback server needs a loopback list
   per-minute limits `ACTUAL_MCP_RATE_PER_ENDPOINT` (a separate counter for `/mcp` and for each OAuth
   endpoint), `ACTUAL_MCP_RATE_PER_PREFIX` (default 600: one counter per endpoint over every source in a /24
   or IPv6 /48, a coarse ceiling that never spans prefixes) and `ACTUAL_MCP_RATE_PER_CLIENT`.
+- **API tokens (optional).** For clients that cannot sign in, such as scheduled jobs through the
+  [bridge](#bridge-actual-mcp-bridge). Set `ACTUAL_MCP_API_TOKENS_FILE` to a root-owned file; unset,
+  no API token is accepted and OAuth works as before. The file holds only SHA-256 digests:
+
+  ```json
+  {
+    "version": 1,
+    "tokens": [
+      {
+        "id": "kiro-1",
+        "sha256": "<64 lowercase hex>",
+        "client": "token:kiro",
+        "expires_at": "2027-02-26T00:00:00Z"
+      }
+    ]
+  }
+  ```
+
+  A token is `amcp_` and 43 base64url characters, sent as `Authorization: Bearer` (never in a URL).
+  It acts as `ACTUAL_MCP_ALLOWED_ACCOUNT` (which must then be a provider subject, no `@`) through
+  its entry's `client`, so the grants file decides what it may do: the `*` grant gives reads, a write
+  needs a grant naming that exact `token:` client. Each token client has its own
+  `ACTUAL_MCP_RATE_PER_CLIENT` counter. `id` is `[a-z0-9][a-z0-9-]{0,62}` and unique, `sha256` is
+  unique, `client` is `token:` and the same pattern (several entries may share one, to rotate without
+  a gap), and `expires_at` is RFC 3339 UTC no more than `ACTUAL_MCP_API_TOKEN_MAX_DAYS` ahead
+  (default 365; lowering it below an entry's remaining life invalidates the whole file). The file is
+  re-read on every call, so adding, removing (revoking) or expiring an entry applies to the next
+  request without a restart; a call already admitted finishes. **It fails closed:** if the file is
+  missing, unreadable, not valid JSON, invalid by the rules above, a symlink, not owned by root,
+  writable by group or others, or in a directory this process can write, no API token is accepted
+  (each new reason goes to stderr once, as an `api_tokens` record, without contents) and OAuth keeps
+  working. Mount the file's directory read-only, not the file, so a replaced file is seen. The entry
+  refuses to start when `ACTUAL_MCP_CLIENT_ID` starts with `token:`. With an API token,
+  `get_sync_status` also returns `token_expires_at`; audit lines and access records carry `token_id`
+  (the entry's `id`), never the token or its digest. The actual-hosting `mcp-token` script creates,
+  lists and revokes entries.
+
 - **Fresh copy.** It syncs at start and every `ACTUAL_MCP_SYNC_INTERVAL_SECONDS` (default 300),
   one sync at a time (the schedule and `sync_budget` share a lock), keeps serving the last copy when
   a sync fails, and `get_sync_status` shows the last success and whether the latest attempt failed.
   Calls are bounded by `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS` as on stdio. It still signs in and loads
   before it listens, and exits when that fails.
 - **Access records.** Refusals and each tool call's name and outcome, with the client id and time,
-  go to stderr as JSON lines. Tokens, secrets, arguments and budget data are never recorded.
+  go to stderr as JSON lines, with `token_id` for an API token caller (and on the refusal of an
+  expired one). Tokens, token digests, secrets, arguments and budget data are never recorded.
 - Also set `ACTUAL_SERVER_URL`, `ACTUAL_SYNC_ID`, `ACTUAL_MCP_LISTEN_HOST` (default `127.0.0.1`) and
   `ACTUAL_MCP_LISTEN_PORT` (default 8787).
 

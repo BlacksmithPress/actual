@@ -359,3 +359,52 @@ describe('Production only under an explicit guard', () => {
     expect(loadRemoteConfig(env(local)).listen.host).toBe('127.0.0.1');
   });
 });
+
+describe('API token settings', () => {
+  const tokens = {
+    ACTUAL_MCP_API_TOKENS_FILE: '/run/actual-mcp/tokens/tokens.json',
+  };
+
+  it('Off unless the token file is set', () => {
+    expect(loadRemoteConfig(env(), []).apiTokensFile).toBeUndefined();
+    const config = loadRemoteConfig(
+      env({ ...tokens, ACTUAL_MCP_ALLOWED_ACCOUNT: 'auth0|assistant' }),
+      [],
+    );
+    expect(config.apiTokensFile).toBe(tokens.ACTUAL_MCP_API_TOKENS_FILE);
+    expect(config.apiTokenMaxDays).toBe(365);
+  });
+
+  it('An email as the allowed account', () => {
+    expect(() =>
+      loadRemoteConfig(
+        env({ ...tokens, ACTUAL_MCP_ALLOWED_ACCOUNT: 'ken@example.com' }),
+        [],
+      ),
+    ).toThrow(/subject identifier/);
+  });
+
+  it('A colliding pre-registered client id', () => {
+    expect(() =>
+      loadRemoteConfig(env({ ACTUAL_MCP_CLIENT_ID: 'token:kiro' }), []),
+    ).toThrow(/token:/);
+  });
+
+  it('The expiry ceiling is configurable with a default', () => {
+    const base = { ...tokens, ACTUAL_MCP_ALLOWED_ACCOUNT: 'auth0|assistant' };
+    expect(
+      loadRemoteConfig(
+        env({ ...base, ACTUAL_MCP_API_TOKEN_MAX_DAYS: '30' }),
+        [],
+      ).apiTokenMaxDays,
+    ).toBe(30);
+    for (const bad of ['0', '-1', '1.5', 'x']) {
+      expect(() =>
+        loadRemoteConfig(
+          env({ ...base, ACTUAL_MCP_API_TOKEN_MAX_DAYS: bad }),
+          [],
+        ),
+      ).toThrow(/ACTUAL_MCP_API_TOKEN_MAX_DAYS/);
+    }
+  });
+});

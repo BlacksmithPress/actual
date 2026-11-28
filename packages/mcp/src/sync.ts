@@ -168,11 +168,17 @@ export function startRetrySchedule(
   };
 }
 
-export function registerSyncStatusTool(tool: RegisterTool) {
+export function registerSyncStatusTool(
+  tool: RegisterTool,
+  tokenExpiresAt?: string,
+) {
   tool(
     'get_sync_status',
-    'Whether the budget is loaded, when this copy last synced successfully, and whether the latest sync attempt failed. A failed sync leaves the last copy in use. Answers while the budget is still loading.',
+    'Whether the budget is loaded, when this copy last synced successfully, and whether the latest sync attempt failed. A failed sync leaves the last copy in use. Answers while the budget is still loading. Called with an API token, it also gives token_expires_at, when that token stops working.',
     {},
-    async () => syncStatus(),
+    async () => ({
+      ...syncStatus(),
+      ...(tokenExpiresAt ? { token_expires_at: tokenExpiresAt } : {}),
+    }),
   );
 }

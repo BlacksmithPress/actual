@@ -50,6 +50,8 @@ export type ServerOptions = {
   onToolCall?: (tool: string, status: 'ok' | 'error') => void;
   /** The call time bound in ms (`ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`); 30 s when not given. */
   timeoutMs?: number;
+  /** The caller's API token expiry, shown by `get_sync_status`; absent for OAuth and stdio. */
+  tokenExpiresAt?: string;
   /** Why the budget can't be used yet (stdio while loading); every tool but `get_sync_status` fails with it. */
   notReady?: () => Refusal | undefined;
 };
@@ -84,6 +86,7 @@ export function createServer(
     onToolCall,
     timeoutMs = 30_000,
     notReady,
+    tokenExpiresAt,
   }: ServerOptions = {},
 ) {
   const server = new McpServer({ name: 'actual-budget', version });
@@ -243,7 +246,7 @@ export function createServer(
   registerAccountTools(tool);
   registerReconciliationTools(tool, limits);
   registerAttachmentTools(tool);
-  registerSyncStatusTool(tool);
+  registerSyncStatusTool(tool, tokenExpiresAt);
 
   // Write tools on every entry; the grant decides which calls succeed (tools/write/*)
   const writeTool = register(WRITE_NOTE);
