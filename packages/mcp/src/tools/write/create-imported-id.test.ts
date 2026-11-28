@@ -164,6 +164,24 @@ describe('A create skips known imported ids', () => {
     expect(await rows()).toHaveLength(2);
   });
 
+  it('An id with an unpaired surrogate is refused, however often it is sent', async () => {
+    const { account, sync } = await setup();
+    for (const bad of ['p\ud800', '\udc00q']) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await create(account, [row('fine'), row(bad)]);
+        expect(res.isError).toBe(true);
+        expect(res.text).toMatch(/well-formed/);
+      }
+    }
+    expect(await rows()).toHaveLength(1);
+    expect(lines()).toEqual([]);
+    expect(sync).not.toHaveBeenCalled();
+    // A paired surrogate (an emoji) is well-formed and deduplicates
+    await create(account, [row('p\ud83d\ude00')]);
+    const again = await create(account, [row('p\ud83d\ude00')]);
+    expect(again.json.duplicates).toHaveLength(1);
+  });
+
   it('The moved-history check covers only rows that will be created', async () => {
     await setup();
     const account = await api.createAccount(

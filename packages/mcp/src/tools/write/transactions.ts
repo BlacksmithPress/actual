@@ -68,7 +68,12 @@ async function names(table: 'categories' | 'payees', ids: unknown[]) {
   return new Map<string, unknown>(data.map(r => [r.id, r.name]));
 }
 
-const importedId = z.string().min(1).max(200);
+// An unpaired surrogate is stored altered, so it would never match again
+const importedId = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine(s => !/\p{Surrogate}/u.test(s), 'must be well-formed Unicode');
 
 /** Syncs, so the duplicate check sees rows another copy pushed; a failed sync refuses the call. */
 async function syncBeforeCheck() {

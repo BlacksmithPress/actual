@@ -131,7 +131,8 @@ only expense groups can be created.
 - **Ids only.** Accounts, transactions, payees, categories and paychecks are named by the ids the
   read tools return. A name where an id belongs is refused, never looked up.
 - **Resending a create is safe with `imported_id`.** Each `write_create_transactions` row takes
-  an optional `imported_id` (1 to 200 characters). A row whose id is already on a transaction of
+  an optional `imported_id` (1 to 200 characters; an unpaired surrogate, as from cutting an
+  emoji in half, is refused). A row whose id is already on a transaction of
   the same account (split parents included, deleted ones not), or on an earlier row of the call,
   is skipped; the id must match exactly, nothing else is compared and no existing transaction
   changes. The result lists skipped rows in `duplicates`: `{ index, transaction_id }` or
@@ -140,7 +141,8 @@ only expense groups can be created.
   name): an id a bank or file import used in that account is skipped, and a later bank sync can
   replace a row's id with the bank's, so a resend after that creates the row again. The stdio and
   hosted entries each check their own copy, so the same batch sent to both at once can be created
-  twice. A resend also creates a deleted row again.
+  twice. A resend also creates a deleted row again, or one since
+  moved to another account.
 - **Moved history keeps no category.** A call that would leave a categorized transaction on a
   moved account's history before its budget start date, or on its offset line (they are already
   in the starting balance), is refused whole; do that in the app. Notes and payee can still change.
