@@ -103,7 +103,9 @@ only expense groups can be created.
 - **Write ids and undo.** Every write result carries `write_id` (the `call_id` of its audit lines).
   `list_writes` (`budget:read`) lists your own recent writes, newest first (20, at most 50, from the
   last `AUDIT_TAIL_BYTES` of the audit log, 2 MB by default), with whether each is `undone` and `undoable`. `write_undo { write_id }`
-  restores the values the write logged, in the caller's own writes only, and needs the scopes the
+  restores the values the write logged, in the caller's own writes only (the same subject, user and
+  client, so an API token and the connector cannot undo or list each other's writes; a line logged
+  before the client was recorded belongs to non-token clients), and needs the scopes the
   reversed write needed (taken from the tool, not the log). It is refused, changing nothing, if any
   logged field no longer holds the value the write left, a created row is in use, or a row is now
   reconciled (pass `allow_reconciled` if the grant allows), a transfer or a split. A write is undone

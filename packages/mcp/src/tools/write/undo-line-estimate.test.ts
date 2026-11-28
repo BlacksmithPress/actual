@@ -77,9 +77,9 @@ function estimateOf(writeId: string, tool: string) {
   const attempt = lines().find(
     l => l.call_id === writeId && l.phase === 'attempt',
   );
-  const { user_id, subject, scopes, grant } = attempt;
+  const { user_id, subject, client, scopes, grant } = attempt;
   return lineBytes(
-    { user_id, subject, scopes, ...(grant ? { grant } : {}) },
+    { user_id, subject, client, scopes, ...(grant ? { grant } : {}) },
     attempt.budget_id,
     tool,
     { ids: attempt.ids, changes: attempt.changes },

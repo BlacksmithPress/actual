@@ -156,9 +156,14 @@ function changesOf(e: Entry): Change[] {
   });
 }
 
-const isMine = (e: Entry, log: WriteLog) =>
-  e.attempt?.subject === log.identity.subject &&
-  e.attempt?.user_id === log.identity.user_id;
+/** A token client acts as the allowed account, so subject and user are not enough: the client must match too. */
+const isMine = ({ attempt }: Entry, log: WriteLog) =>
+  attempt?.subject === log.identity.subject &&
+  attempt.user_id === log.identity.user_id &&
+  // A line from before `client` was logged stays with the non-token clients
+  (attempt.client === undefined
+    ? attempt.token_id === undefined && !log.client.startsWith('token:')
+    : attempt.client === log.client);
 
 /** The `write_id` of the undo that used this write, if any: outcome ok, or at least one row applied. */
 function usedBy(e: Entry) {
