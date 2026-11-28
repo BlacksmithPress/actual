@@ -9,6 +9,7 @@ import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import * as encryption from '#server/encryption';
 import * as prefs from '#server/prefs';
+import { setReadOnly } from '#server/read-only';
 import { attachmentServer } from '#server/tests/mockAttachmentServer';
 import { undo } from '#server/undo';
 
@@ -674,5 +675,25 @@ describe('transaction-attachments-add-batch', () => {
       { name: 'big.pdf', error: 'too-large', limitMB: 10 },
     ]);
     expect(result.attachments).toHaveLength(1);
+  });
+});
+
+describe('read-only session', () => {
+  afterEach(() => setReadOnly(false));
+
+  it('uploads nothing and records nothing, single and batch', async () => {
+    setReadOnly(true);
+
+    const single = await add({ transactionId, name: 'r.pdf', data: PDF });
+    const batch = await addBatch({
+      transactionId,
+      files: [{ name: 'r.pdf', data: PDF }],
+    });
+
+    expect(single).toEqual({ error: 'upload-failed' });
+    expect(batch.attachments).toEqual([]);
+    expect(batch.failed).toEqual([{ name: 'r.pdf', error: 'upload-failed' }]);
+    expect(attachmentServer.uploads).toEqual([]);
+    expect(await rows(transactionId)).toEqual([]);
   });
 });

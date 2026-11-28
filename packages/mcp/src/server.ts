@@ -7,6 +7,8 @@ import { z } from 'zod';
 
 import type { RegisterTool } from '#tools/read/shared';
 
+import { DEFAULT_ATTACH } from './attach-file';
+import type { AttachOptions } from './attach-file';
 import { appendAudit } from './audit';
 import type { AuditIdentity, Identity } from './audit';
 import { actingUserId } from './connection';
@@ -54,6 +56,8 @@ export type ServerOptions = {
   tokenExpiresAt?: string;
   /** Why the budget can't be used yet (stdio while loading); every tool but `get_sync_status` fails with it. */
   notReady?: () => Refusal | undefined;
+  /** `write_attach_document`: the size limit and where a `path` may be read; paths refused when not given. */
+  attach?: AttachOptions;
 };
 
 /** Reached the bound before the attempt line: nothing was or will be written. */
@@ -91,6 +95,7 @@ export function createServer(
     timeoutMs = 30_000,
     notReady,
     tokenExpiresAt,
+    attach = DEFAULT_ATTACH,
   }: ServerOptions = {},
 ) {
   const server = new McpServer({ name: 'actual-budget', version });
@@ -261,7 +266,7 @@ export function createServer(
 
   // Write tools on every entry; the grant decides which calls succeed (tools/write/*)
   const writeTool = register(WRITE_NOTE);
-  registerWriteTools(writeTool, limits);
+  registerWriteTools(writeTool, limits, attach);
   registerUndoTools(writeTool, (name, description, shape, fn) =>
     read(name, description, shape, fn, READ),
   );

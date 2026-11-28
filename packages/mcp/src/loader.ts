@@ -129,6 +129,7 @@ export async function runStdio(
     grant: () => config.grant,
     timeoutMs: config.toolTimeoutMs,
     notReady: () => gate,
+    attach: config.attach,
   });
   // Load only after `initialized`, so engine work never delays the answer to `initialize`
   server.server.oninitialized = () => {

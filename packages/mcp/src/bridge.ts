@@ -8,6 +8,15 @@ import tls from 'node:tls';
 
 import { JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 
+import {
+  attachMaxBytes,
+  DEFAULT_ATTACH,
+  loadAttachDirs,
+  readAttachFile,
+} from './attach-file';
+import type { AttachDir } from './attach-file';
+import { Refusal } from './refusal';
+
 export type BridgeConfig = {
   url: URL;
   token: string;
@@ -15,12 +24,14 @@ export type BridgeConfig = {
   proxy?: URL;
   /** Replaces the trusted roots; tests only (users set NODE_EXTRA_CA_CERTS). */
   ca?: string;
+  /** `write_attach_document` paths: the listed folders and the size limit; none listed refuses every path. */
+  attach?: { maxBytes: number; dirs: AttachDir[] };
 };
 
 type Message = {
   id?: string | number;
   method?: string;
-  params?: { name?: unknown; cursor?: unknown };
+  params?: { name?: unknown; cursor?: unknown; arguments?: unknown };
   result?: {
     protocolVersion?: unknown;
     tools?: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
@@ -32,6 +43,10 @@ type Failure = { category: string; retryable: boolean; text: string };
 const LOOPBACK = ['127.0.0.1', '[::1]', 'localhost'];
 const READ_METHODS = ['initialize', 'ping', 'tools/list'];
 const UNKNOWN = '; the outcome is unknown, check list_writes before retrying';
+const ATTACH = 'write_attach_document';
+/** How long the bridge reads a file, and waits for a request it put a file in (design D3, D7). */
+const FILE_READ_MS = 30_000;
+const FILE_WAIT_MS = 120_000;
 
 /** `NO_PROXY`: `*`, a host name or a domain suffix. shortcut: no ports or CIDRs. */
 function bypassesProxy(host: string, noProxy = '') {
@@ -76,7 +91,12 @@ export function loadBridgeConfig(
       'ACTUAL_MCP_BRIDGE_TIMEOUT_SECONDS must be a whole number from 31 to 120.',
     );
   }
-  const config: BridgeConfig = { url, token, timeoutMs: +seconds * 1000 };
+  const config: BridgeConfig = {
+    url,
+    token,
+    timeoutMs: +seconds * 1000,
+    attach: { maxBytes: attachMaxBytes(env), dirs: loadAttachDirs(env) },
+  };
   const proxy = env.https_proxy || env.HTTPS_PROXY;
   if (
     proxy &&
@@ -254,6 +274,14 @@ function refusalFor(status: number): Failure | undefined {
     };
   }
   if (status === 429) return refused('rate limited; retry later', true);
+  if (status === 408) {
+    return refused('the server stopped waiting for the request; retry', true);
+  }
+  if (status === 413) {
+    return refused(
+      'the request is too large for the server (the attach limit, or a token that may not write)',
+    );
+  }
   if (status >= 300 && status < 400) {
     return refused(
       'the server answered with a redirect, which is not followed',
@@ -309,11 +337,12 @@ export function runBridge(
   async function exchange(
     line: string,
     messages: Message[],
+    timeoutMs = config.timeoutMs,
   ): Promise<string | Failure> {
     const requests = messages.filter(isRequest);
     const read = messages.every(isRead);
     // One limit for the call, the retry included.
-    const signal = AbortSignal.timeout(config.timeoutMs);
+    const signal = AbortSignal.timeout(timeoutMs);
     const headers: Record<string, string> = protocolVersion
       ? { 'mcp-protocol-version': protocolVersion }
       : {};
@@ -367,6 +396,60 @@ export function runBridge(
     }
   }
 
+  /**
+   * The one change the bridge makes to a message (design D4): an attach
+   * call's `path` becomes the file's bytes. Undefined when there is none.
+   */
+  async function withFile(
+    value: unknown,
+    messages: Message[],
+  ): Promise<string | Failure | undefined> {
+    const carries = (m: Message) =>
+      m.method === 'tools/call' &&
+      m.params?.name === ATTACH &&
+      typeof m.params.arguments === 'object' &&
+      m.params.arguments !== null &&
+      'path' in m.params.arguments;
+    if (!messages.some(carries)) return undefined;
+    const refused = (text: string): Failure => ({
+      category: 'refused',
+      retryable: false,
+      text: `${text.replace(/ Nothing changed\.$/, '')}; nothing was sent`,
+    });
+    // The hosted entry would refuse the large batch after the file had left
+    if (Array.isArray(value)) {
+      return refused('a path to attach must be sent alone, not in a batch');
+    }
+    const message = messages[0];
+    const { path, ...args } = message.params?.arguments as Record<
+      string,
+      unknown
+    >;
+    if ('file_base64' in args || typeof path !== 'string') {
+      return refused('give exactly one of file_base64 and path');
+    }
+    const { maxBytes, dirs } = config.attach ?? DEFAULT_ATTACH;
+    try {
+      const file = await readAttachFile(path, dirs, maxBytes, FILE_READ_MS);
+      return JSON.stringify({
+        ...message,
+        params: {
+          ...message.params,
+          arguments: {
+            ...args,
+            file_base64: Buffer.from(file.data).toString('base64'),
+            name: args.name ?? file.name,
+          },
+        },
+      });
+    } catch (error) {
+      // The reader's refusals are fixed text naming no path; anything else is not shown
+      return refused(
+        error instanceof Refusal ? error.message : 'the file could not be read',
+      );
+    }
+  }
+
   async function relay(line: string) {
     let value: unknown;
     let code = -32700;
@@ -387,7 +470,13 @@ export function runBridge(
         }),
       );
     }
-    const result = await exchange(line, messages);
+    const substituted = await withFile(value, messages);
+    const result =
+      substituted === undefined
+        ? await exchange(line, messages)
+        : typeof substituted === 'string'
+          ? await exchange(substituted, messages, FILE_WAIT_MS)
+          : substituted;
     if (typeof result === 'string') {
       if (result && messages.some(isRequest)) send(result);
       return;

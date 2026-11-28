@@ -1,6 +1,7 @@
 import { homedir } from 'os';
 import { basename, join, resolve } from 'path';
 
+import { attachMaxBytes } from './attach-file';
 import {
   labelHost,
   positiveInt,
@@ -36,6 +37,8 @@ export type RemoteConfig = McpConfig & {
   apiTokensFile?: string;
   /** How far ahead a token entry may expire (`ACTUAL_MCP_API_TOKEN_MAX_DAYS`). */
   apiTokenMaxDays?: number;
+  /** Bodies over 1,000,000 bytes (attach only): how many at once, and how long each may take. */
+  largeBodies?: { maxConcurrent: number; timeoutMs: number };
 };
 
 type Env = Record<string, string | undefined>;
@@ -43,6 +46,17 @@ type Env = Record<string, string | undefined>;
 const MIN_SIGNING_KEY_LENGTH = 32;
 const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 const DEFAULT_REDIRECTS = ['https://claude.ai/api/mcp/auth_callback'];
+
+/** `ACTUAL_MCP_ATTACH_BODY_TIMEOUT_SECONDS`: 60 by default, 1 to 300. */
+function bodyTimeoutMs(env: Env) {
+  const value = env.ACTUAL_MCP_ATTACH_BODY_TIMEOUT_SECONDS ?? '60';
+  if (!/^\d+$/.test(value) || +value < 1 || +value > 300) {
+    throw new Error(
+      'ACTUAL_MCP_ATTACH_BODY_TIMEOUT_SECONDS must be a whole number of seconds from 1 to 300.',
+    );
+  }
+  return +value * 1000;
+}
 
 function required(env: Env, name: string) {
   const value = env[name];
@@ -234,6 +248,16 @@ export function loadRemoteConfig(env: Env, argv: string[] = []): RemoteConfig {
     dataDir,
     writes: true,
     limits: loadLimits(env, 'ACTUAL_MCP_'),
+    // The hosted entry never reads a caller's file
+    attach: { maxBytes: attachMaxBytes(env), dirs: [], hosted: true },
+    largeBodies: {
+      maxConcurrent: positiveInt(
+        env.ACTUAL_MCP_ATTACH_MAX_CONCURRENT,
+        2,
+        'ACTUAL_MCP_ATTACH_MAX_CONCURRENT',
+      ),
+      timeoutMs: bodyTimeoutMs(env),
+    },
     production,
     grantsFile: env.ACTUAL_MCP_GRANTS_FILE || undefined,
     apiTokensFile,

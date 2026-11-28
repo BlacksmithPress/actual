@@ -1,5 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -8,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
+import { loadAttachDirs } from './attach-file';
 import { loadBridgeConfig, runBridge } from './bridge';
 import type { BridgeConfig } from './bridge';
 import { DEFAULT_LIMITS } from './limits';
@@ -710,5 +717,248 @@ describe('A possibly started write is never retryable', () => {
       expect(Date.now() - started).toBeLessThan(240);
       expect(b.seen).toHaveLength(2);
     });
+  });
+});
+
+describe('The bridge reads an attach path', () => {
+  const PDF = Buffer.from('%PDF-1.7\nsynthetic receipt\n');
+  let folder: string;
+  beforeEach(() => {
+    folder = realpathSync(
+      mkdtempSync(join(tmpdir(), 'actual-bridge-receipts-')),
+    );
+    writeFileSync(join(folder, 'a.pdf'), PDF);
+  });
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  const withFolder = (url: string, over: Partial<BridgeConfig> = {}) =>
+    bridge(url, {
+      attach: {
+        maxBytes: 10 * 1024 * 1024,
+        dirs: loadAttachDirs({ ACTUAL_MCP_ATTACH_DIRS: folder }),
+      },
+      ...over,
+    });
+  const attach = (args: Json, id = 1) => ({
+    jsonrpc: '2.0',
+    id,
+    method: 'tools/call',
+    params: { name: 'write_attach_document', arguments: args },
+  });
+
+  it('A local path against the hosted connector: bytes and name are sent, never the path', async () => {
+    const target = await fake();
+    const b = withFolder(target.url);
+    const answer = JSON.parse(
+      await b.raw(
+        JSON.stringify(
+          attach({ transaction_id: 't', path: join(folder, 'a.pdf') }),
+        ),
+      ),
+    );
+    expect(answer.result.isError).toBeUndefined();
+    expect(target.seen).toHaveLength(1);
+    const sent = JSON.parse(target.seen[0].body);
+    expect(sent.params.arguments).toEqual({
+      transaction_id: 't',
+      file_base64: PDF.toString('base64'),
+      name: 'a.pdf',
+    });
+    expect(target.seen[0].body).not.toContain(folder);
+  });
+
+  it('keeps a name the client gave', async () => {
+    const target = await fake();
+    const b = withFolder(target.url);
+    await b.raw(
+      JSON.stringify(
+        attach({
+          transaction_id: 't',
+          path: join(folder, 'a.pdf'),
+          name: 'r.pdf',
+        }),
+      ),
+    );
+    expect(JSON.parse(target.seen[0].body).params.arguments.name).toBe('r.pdf');
+  });
+
+  it('A token without the write scope: the hosted refusal reaches the client', async () => {
+    const target = await fake(status(413));
+    const b = withFolder(target.url);
+    const text = toolError(
+      JSON.parse(
+        await b.raw(
+          JSON.stringify(
+            attach({ transaction_id: 't', path: join(folder, 'a.pdf') }),
+          ),
+        ),
+      ),
+    );
+    expect(text).toMatch(
+      /^write_attach_document: category=refused retryable=false /,
+    );
+    expect(target.seen).toHaveLength(1);
+  });
+
+  it('A slow upload: a call carrying a file waits past the usual bound', async () => {
+    const target = await fake((seen, res) => setTimeout(ok, 1500, seen, res));
+    const b = withFolder(target.url, { timeoutMs: 1000 });
+    const answer = JSON.parse(
+      await b.raw(
+        JSON.stringify(
+          attach({ transaction_id: 't', path: join(folder, 'a.pdf') }),
+        ),
+      ),
+    );
+    expect(answer.result.isError).toBeUndefined();
+  });
+});
+
+describe('The bridge refuses an attach path itself', () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = realpathSync(
+      mkdtempSync(join(tmpdir(), 'actual-bridge-receipts-')),
+    );
+    writeFileSync(join(folder, 'a.pdf'), '%PDF-1.7\n');
+  });
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  const attach = (args: Json, id = 1) => ({
+    jsonrpc: '2.0',
+    id,
+    method: 'tools/call',
+    params: { name: 'write_attach_document', arguments: args },
+  });
+  const REFUSED = /^write_attach_document: category=refused retryable=false /;
+
+  it('A refused path, both inputs, or no folder listed: answered here, nothing sent', async () => {
+    const target = await fake();
+    const listed = {
+      attach: {
+        maxBytes: 1024 * 1024,
+        dirs: loadAttachDirs({ ACTUAL_MCP_ATTACH_DIRS: folder }),
+      },
+    };
+    const cases: Array<[Partial<BridgeConfig>, Json]> = [
+      [listed, { transaction_id: 't', path: '/etc/hosts' }],
+      [
+        listed,
+        {
+          transaction_id: 't',
+          path: join(folder, 'a.pdf'),
+          file_base64: 'JVBE',
+        },
+      ],
+      [{}, { transaction_id: 't', path: join(folder, 'a.pdf') }],
+    ];
+    for (const [over, args] of cases) {
+      const b = bridge(target.url, over);
+      const text = toolError(
+        JSON.parse(await b.raw(JSON.stringify(attach(args)))),
+      );
+      expect(text).toMatch(REFUSED);
+      expect(text).not.toContain(folder);
+    }
+    expect(target.seen).toEqual([]);
+  });
+
+  it('A path in a batch: every request refused, nothing sent', async () => {
+    const target = await fake();
+    const b = bridge(target.url, {
+      attach: {
+        maxBytes: 1024 * 1024,
+        dirs: loadAttachDirs({ ACTUAL_MCP_ATTACH_DIRS: folder }),
+      },
+    });
+    const answers = JSON.parse(
+      await b.raw(
+        JSON.stringify([
+          attach({ transaction_id: 't', path: join(folder, 'a.pdf') }),
+          message(2, 'list_accounts'),
+        ]),
+      ),
+    );
+    expect(answers).toHaveLength(2);
+    expect(toolError(answers[0])).toMatch(REFUSED);
+    expect(toolError(answers[1])).toMatch(
+      /^list_accounts: category=refused retryable=false /,
+    );
+    expect(target.seen).toEqual([]);
+  });
+
+  it('starts only with valid attach settings', () => {
+    const env = {
+      ACTUAL_MCP_URL: 'http://127.0.0.1:1/mcp',
+      ACTUAL_MCP_TOKEN: TOKEN,
+    };
+    expect(
+      loadBridgeConfig({ ...env, ACTUAL_MCP_ATTACH_DIRS: folder }).attach?.dirs,
+    ).toHaveLength(1);
+    expect(() =>
+      loadBridgeConfig({ ...env, ACTUAL_MCP_ATTACH_DIRS: 'relative' }),
+    ).toThrow(/^ACTUAL_MCP_ATTACH_DIRS /);
+    expect(() =>
+      loadBridgeConfig({ ...env, ACTUAL_MCP_ATTACH_MAX_MB: '99' }),
+    ).toThrow(/^ACTUAL_MCP_ATTACH_MAX_MB /);
+  });
+});
+
+describe('The bridge reports a refused body', () => {
+  it.each([
+    [408, 'category=refused retryable=true'],
+    [413, 'category=refused retryable=false'],
+  ])('HTTP %i', async (code, expected) => {
+    const target = await fake(status(code));
+    const b = bridge(target.url);
+    expect(toolError(await b.call('write_attach_document'))).toContain(
+      `write_attach_document: ${expected}`,
+    );
+  });
+
+  it('Refused mid-upload: a 429 before the whole file is sent is retryable, not unknown', async () => {
+    const folder = realpathSync(
+      mkdtempSync(join(tmpdir(), 'actual-bridge-receipts-')),
+    );
+    const big = Buffer.alloc(8 * 1024 * 1024, 0x20);
+    Buffer.from('%PDF-1.7\n').copy(big);
+    writeFileSync(join(folder, 'big.pdf'), big);
+    let received = 0;
+    let total = 0;
+    // Answers on the headers, then reads and drops the rest, as the hosted entry does
+    const port = await listen(
+      http.createServer((req, res) => {
+        total = Number(req.headers['content-length']);
+        req.on('data', (c: Buffer) => (received += c.length));
+        res.writeHead(429, { connection: 'close' }).end();
+        req.socket.destroySoon = () => void req.socket.end();
+      }),
+    );
+    const b = bridge(`http://127.0.0.1:${port}/mcp`, {
+      attach: {
+        maxBytes: 10 * 1024 * 1024,
+        dirs: loadAttachDirs({ ACTUAL_MCP_ATTACH_DIRS: folder }),
+      },
+    });
+    const text = toolError(
+      JSON.parse(
+        await b.raw(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: {
+              name: 'write_attach_document',
+              arguments: { transaction_id: 't', path: join(folder, 'big.pdf') },
+            },
+          }),
+        ),
+      ),
+    );
+    expect(text).toMatch(
+      /^write_attach_document: category=refused retryable=true /,
+    );
+    expect(received).toBeLessThan(total);
+    rmSync(folder, { recursive: true, force: true });
   });
 });

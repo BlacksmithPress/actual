@@ -61,6 +61,7 @@ export const NOT_UNDOABLE: Record<string, string> = {
     'regenerating paychecks can clear skips and recreate schedules',
   write_reconcile_account: 'MCP cannot unlock reconciled rows',
   write_undo: 'an undo cannot be undone',
+  write_attach_document: 'remove the document in the app',
 };
 
 /** The sentence a write tool's description carries: whether write_undo reverses it, or why not. */

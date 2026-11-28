@@ -14,6 +14,8 @@
   ],
   "type": "module",
   "imports": {
+    "#attach-file": "./src/attach-file.ts",
+    "#attachment-server": "./src/attachment-server.ts",
     "#audit": "./src/audit.ts",
     "#client-harness": "./src/client-harness.ts",
     "#config": "./src/config.ts",
