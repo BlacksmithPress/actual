@@ -7,6 +7,7 @@ import {
   realpathSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -17,6 +18,18 @@ const base = {
   ACTUAL_PASSWORD: 'hunter2-secret',
   ACTUAL_SYNC_ID: 'sync-1',
 };
+
+/** Production needs a session token file (0400), never a password. */
+function tokenFile() {
+  const file = join(mkdtempSync(join(tmpdir(), 'actual-mcp-cfg-')), 'token');
+  writeFileSync(file, 'production-token-0123456789');
+  chmodSync(file, 0o400);
+  return file;
+}
+const prod = () => ({
+  ACTUAL_SYNC_ID: 'sync-1',
+  ACTUAL_SESSION_TOKEN_FILE: tokenFile(),
+});
 
 describe('allowlist', () => {
   it.each([
@@ -46,7 +59,11 @@ describe('allowlist', () => {
       );
       expect(
         loadConfig(
-          { ...base, ACTUAL_SERVER_URL: url, ACTUAL_MCP_ALLOW_PRODUCTION: '1' },
+          {
+            ...prod(),
+            ACTUAL_SERVER_URL: url,
+            ACTUAL_MCP_ALLOW_PRODUCTION: '1',
+          },
           [],
         ).env,
       ).toBe('production');
@@ -58,15 +75,20 @@ describe('allowlist', () => {
     expect(() =>
       loadConfig({ ...env, ACTUAL_MCP_ALLOW_PRODUCTION: 'true' }),
     ).toThrow();
-    expect(loadConfig({ ...env, ACTUAL_MCP_ALLOW_PRODUCTION: '1' }).env).toBe(
-      'production',
-    );
+    expect(
+      loadConfig({
+        ...env,
+        ...prod(),
+        ACTUAL_PASSWORD: undefined,
+        ACTUAL_MCP_ALLOW_PRODUCTION: '1',
+      }).env,
+    ).toBe('production');
   });
 
   it('Production allows writes when allowed', () => {
     const config = loadConfig(
       {
-        ...base,
+        ...prod(),
         ACTUAL_SERVER_URL: 'https://actual.example.com',
         ACTUAL_MCP_ALLOW_PRODUCTION: '1',
       },
@@ -378,5 +400,63 @@ describe('Stdio grants come from the environment', () => {
     expect(() =>
       loadConfig({ ...staging, [name]: value }, ['--writes']),
     ).toThrow(new RegExp(name));
+  });
+});
+
+describe('reliability settings', () => {
+  const local = { ...base, ACTUAL_SERVER_URL: 'http://localhost:5006' };
+
+  it('The call time bound is 30 seconds by default, 1 to 30', () => {
+    expect(loadConfig(local).toolTimeoutMs).toBe(30_000);
+    expect(
+      loadConfig({ ...local, ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: '1' })
+        .toolTimeoutMs,
+    ).toBe(1_000);
+    expect(
+      loadConfig({ ...local, ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: '30' })
+        .toolTimeoutMs,
+    ).toBe(30_000);
+  });
+
+  it.each(['0', '31', '60', 'abc', '1.5', ''])(
+    'A bound of %j stops the start, naming the setting',
+    value => {
+      expect(() =>
+        loadConfig({ ...local, ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: value }),
+      ).toThrow(/ACTUAL_MCP_TOOL_TIMEOUT_SECONDS/);
+    },
+  );
+
+  it('stdio syncs every 300 seconds by default', () => {
+    expect(loadConfig(local).syncIntervalMs).toBe(300_000);
+    expect(
+      loadConfig({ ...local, ACTUAL_MCP_SYNC_INTERVAL_SECONDS: '60' })
+        .syncIntervalMs,
+    ).toBe(60_000);
+  });
+
+  it('A password on production is refused at start', () => {
+    let message = '';
+    try {
+      loadConfig({
+        ...base,
+        ACTUAL_SERVER_URL: 'https://actual.example.com',
+        ACTUAL_MCP_ALLOW_PRODUCTION: '1',
+      });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/ACTUAL_SESSION_TOKEN_FILE/);
+    expect(message).not.toContain('hunter2-secret');
+  });
+
+  it('A password on local and staging still works', () => {
+    expect(loadConfig(local).password).toBe('hunter2-secret');
+    expect(
+      loadConfig({
+        ...base,
+        ACTUAL_SERVER_URL: 'https://actual-staging.owl-becrux.ts.net',
+      }).password,
+    ).toBe('hunter2-secret');
   });
 });

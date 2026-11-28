@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -11,8 +13,9 @@ import { actingUserId } from './connection';
 import type { Grant } from './grants';
 import { DEFAULT_LIMITS } from './limits';
 import type { Limits } from './limits';
-import { Refusal } from './refusal';
+import { classify, failure, Refusal } from './refusal';
 import { DATA_NOTE, scrubSecrets } from './sanitize';
+import { registerSyncStatusTool } from './sync';
 import { registerAccountTools } from './tools/read/accounts';
 import { registerAttachmentTools } from './tools/read/attachments';
 import { registerCalendarTools } from './tools/read/calendars';
@@ -21,7 +24,7 @@ import { registerPaycheckTools } from './tools/read/paychecks';
 import { registerReconciliationTools } from './tools/read/reconciliation';
 import { declaration } from './tools/write/declarations';
 import { registerWriteTools } from './tools/write/register';
-import type { Access, WriteLog } from './tools/write/shared';
+import type { Access, CallState, WriteLog } from './tools/write/shared';
 import { registerUndoTools } from './tools/write/undo';
 import { version } from './version';
 import { withWriteLock } from './write-lock';
@@ -45,9 +48,30 @@ export type ServerOptions = {
   limits?: Limits;
   /** Called with a tool's name and outcome, never its arguments or result (the hosted entry's access record). */
   onToolCall?: (tool: string, status: 'ok' | 'error') => void;
-  /** Extra read tools, for an entry that adds its own (the hosted entry's `get_sync_status`). */
-  registerExtra?: (tool: RegisterTool) => void;
+  /** The call time bound in ms (`ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`); 30 s when not given. */
+  timeoutMs?: number;
+  /** Why the budget can't be used yet (stdio while loading); every tool but `get_sync_status` fails with it. */
+  notReady?: () => Refusal | undefined;
 };
+
+/** Reached the bound before the attempt line: nothing was or will be written. */
+const notStarted = () =>
+  failure(
+    'The call did not finish within its time bound and wrote nothing. Nothing changed.',
+    'timeout',
+    true,
+  );
+
+/** Reached the bound after the attempt line: the engine call may still apply. */
+const unknownOutcome = (writeId: string) =>
+  failure(
+    `The write started but did not finish within its time bound, so its outcome is unknown. Look up write_id ${writeId} in list_writes before trying again.`,
+    'timeout',
+    false,
+  );
+
+const detailOf = (error: unknown) =>
+  error instanceof Error ? error.message : JSON.stringify(error);
 
 export function createServer(
   secrets: string[] = [],
@@ -58,11 +82,11 @@ export function createServer(
     client = 'local',
     limits = DEFAULT_LIMITS,
     onToolCall,
-    registerExtra,
+    timeoutMs = 30_000,
+    notReady,
   }: ServerOptions = {},
 ) {
   const server = new McpServer({ name: 'actual-budget', version });
-  const who = identity ?? { user_id: actingUserId(), subject: 'local' };
   const scrub = (m: string) => scrubSecrets(m, secrets);
   const WRITE_NOTE = writeNote(limits);
 
@@ -88,7 +112,14 @@ export function createServer(
       const callback = async (
         args: z.infer<z.ZodObject<S>>,
       ): Promise<CallToolResult> => {
-        try {
+        const call: CallState = { expired: false };
+        const callId = randomUUID();
+        const work = (async () => {
+          // Before the scope check: a server not ready opens and logs nothing
+          const gate = name === 'get_sync_status' ? undefined : notReady?.();
+          if (gate) throw gate;
+          // Read per call: on stdio the user id is known only once loaded
+          const who = identity ?? { user_id: actingUserId(), subject: 'local' };
           const grant = grantOf();
           const audited: AuditIdentity = {
             ...who,
@@ -112,8 +143,10 @@ export function createServer(
               `${name} needs ${access.scopes.join(' ')}; missing ${missing.join(' ')}; this connection was granted ${grant.scopes.join(' ') || 'nothing'}. Nothing changed.`,
             );
           }
-          const run = () =>
-            fn(args, {
+          const run = () => {
+            // It waited past its bound for the write lock: never start
+            if (call.expired) throw notStarted();
+            return fn(args, {
               // No audit log means no write can run: appending to '' fails.
               path: auditLog ?? '',
               scrub,
@@ -123,12 +156,23 @@ export function createServer(
               limits,
               args,
               destructive: Boolean(access.destructive),
+              call,
             });
+          };
           // One write at a time per process: the before-read, the attempt line
           // and the write sit inside one lock, so a logged before is never stale.
-          const result = await (suffix === WRITE_NOTE
-            ? withWriteLock(run)
-            : run());
+          // The lock is held until the engine call settles, never released by the bound.
+          return suffix === WRITE_NOTE ? withWriteLock(run, timeoutMs) : run();
+        })();
+        let timer: NodeJS.Timeout | undefined;
+        const deadline = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            call.expired = true;
+            reject(call.writing ? unknownOutcome(call.writing) : notStarted());
+          }, timeoutMs);
+        });
+        try {
+          const result = await Promise.race([work, deadline]);
           onToolCall?.(name, 'ok');
           return {
             content: [
@@ -142,22 +186,36 @@ export function createServer(
             ],
           };
         } catch (error) {
+          if (call.expired) {
+            // The late result is discarded: one fixed line, never its data
+            const late = `${name} finished after its time bound (call ${call.writing ?? callId})`;
+            work.then(
+              () => process.stderr.write(`${late}: ok\n`),
+              (e: unknown) =>
+                process.stderr.write(
+                  `${late}: failed: ${scrub(detailOf(e))}\n`,
+                ),
+            );
+          }
           onToolCall?.(name, 'error');
           // Fixed text to the model; details (scrubbed) go to stderr only.
-          const detail =
-            error instanceof Error ? error.message : JSON.stringify(error);
-          process.stderr.write(`${name} failed: ${scrub(detail)}\n`);
+          process.stderr.write(`${name} failed: ${scrub(detailOf(error))}\n`);
+          const { category, retryable } = classify(error);
           // A refusal's message is fixed text of ours, never budget data.
           const reason = error instanceof Refusal ? ` ${error.message}` : '';
+          // A write that appended its attempt line is never retryable (design D4)
+          const why = `${category ? `category=${category} ` : ''}retryable=${retryable && !call.writing}`;
           return {
             isError: true,
             content: [
               {
                 type: 'text',
-                text: `${name} failed.${reason} See the server log.`,
+                text: `${name} failed. ${why}.${reason} See the server log.`,
               },
             ],
           };
+        } finally {
+          clearTimeout(timer);
         }
       };
       // The SDK's generic callback type can't be inferred through our wrapper.
@@ -185,7 +243,7 @@ export function createServer(
   registerAccountTools(tool);
   registerReconciliationTools(tool, limits);
   registerAttachmentTools(tool);
-  registerExtra?.(tool);
+  registerSyncStatusTool(tool);
 
   // Write tools on every entry; the grant decides which calls succeed (tools/write/*)
   const writeTool = register(WRITE_NOTE);

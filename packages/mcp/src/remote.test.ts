@@ -45,6 +45,7 @@ function config(over: Partial<RemoteConfig> = {}): RemoteConfig {
     writes: true,
     limits: DEFAULT_LIMITS,
     auditLog: AUDIT,
+    toolTimeoutMs: 30_000,
     secrets: [SECRET],
     listen: { host: '127.0.0.1', port: 0 },
     allowedHosts: ['localhost', '127.0.0.1', 'hosted.example.test'],
@@ -187,7 +188,7 @@ describe('a separate hosted entry', () => {
     await connect();
     const hosted = (await client!.listTools()).tools.map(t => t.name).sort();
 
-    // The stdio `--writes` entry's server: the same registration, no extras.
+    // The stdio `--writes` entry's server: the same registration, get_sync_status included.
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     await createServer([SECRET], { auditLog: AUDIT }).connect(serverT);
     const stdio = new Client({ name: 'test', version: '0' });
@@ -195,7 +196,8 @@ describe('a separate hosted entry', () => {
     const local = (await stdio.listTools()).tools.map(t => t.name);
     await stdio.close();
 
-    expect(hosted).toEqual([...local, 'get_sync_status'].sort());
+    expect(hosted).toEqual([...local].sort());
+    expect(local).toContain('get_sync_status');
     expect(hosted).toContain('write_update_transactions');
   });
 

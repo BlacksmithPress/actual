@@ -19,6 +19,34 @@ async function captureError(promise: Promise<unknown>): Promise<unknown> {
   }
 }
 
+describe('a proxy in front of the sync server', () => {
+  beforeEach(() => {
+    mockedFetch.mockReset();
+  });
+
+  // Fork (sc-5739): Caddy or nginx answers this way while the sync server is down
+  it.each([502, 503, 504])(
+    'treats a %i with a non-JSON body as a network failure',
+    async status => {
+      mockedFetch.mockImplementation(
+        async () =>
+          new Response('<html>Bad Gateway</html>', {
+            status,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+      );
+      for (const call of [
+        post('https://test.env/account/login', {}),
+        postBinary('https://test.env/sync/sync', new Uint8Array([1]), {}),
+      ]) {
+        const error = await captureError(call);
+        expect(error).toBeInstanceOf(PostError);
+        expect((error as PostError).reason).toBe('network-failure');
+      }
+    },
+  );
+});
+
 describe('postBinary', () => {
   beforeEach(() => {
     mockedFetch.mockReset();

@@ -21,6 +21,8 @@ const config = (writes: boolean): McpConfig => ({
   writes,
   limits: DEFAULT_LIMITS,
   auditLog: '',
+  toolTimeoutMs: 30_000,
+  syncIntervalMs: 300_000,
   secrets: ['pw'],
 });
 

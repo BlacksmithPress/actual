@@ -34,6 +34,17 @@ const env = (extra: Record<string, string | undefined> = {}) => ({
 });
 
 describe('hosted entry configuration', () => {
+  it('The call time bound applies to the hosted entry too', () => {
+    expect(loadRemoteConfig(env(), []).toolTimeoutMs).toBe(30_000);
+    expect(
+      loadRemoteConfig(env({ ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: '5' }), [])
+        .toolTimeoutMs,
+    ).toBe(5_000);
+    expect(() =>
+      loadRemoteConfig(env({ ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: '60' }), []),
+    ).toThrow(/ACTUAL_MCP_TOOL_TIMEOUT_SECONDS/);
+  });
+
   it('The prefix ceiling is configurable with a default', () => {
     expect(loadRemoteConfig(env(), []).rate.perPrefix).toBe(600);
     expect(

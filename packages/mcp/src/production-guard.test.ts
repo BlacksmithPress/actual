@@ -3,6 +3,7 @@ import type { Server, ServerResponse } from 'http';
 import type { AddressInfo } from 'net';
 
 import { assertTokenNotAdmin } from './production-guard';
+import { classify } from './refusal';
 
 const TOKEN = 'minted-token-0123456789';
 let server: Server;
@@ -126,5 +127,26 @@ describe("A production token is never an administrator's", () => {
       data: { validated: true, permission: 'BASIC' },
     });
     expect(await message(await start())).toBe('');
+  });
+
+  it('Tells "could not reach the server" apart from a rejection', async () => {
+    const categoryOf = async (url: string) => {
+      try {
+        await assertTokenNotAdmin({ serverUrl: url, sessionToken: TOKEN });
+      } catch (error) {
+        return classify(error).category;
+      }
+      return 'passed';
+    };
+    expect(await categoryOf('http://127.0.0.1:1')).toBe('unreachable');
+    for (const [r, expected] of [
+      [json(502, 'bad gateway'), 'unreachable'],
+      [json(403, { status: 'error', reason: 'unauthorized' }), undefined],
+      [json(200, { data: { permission: 'ADMIN' } }), undefined],
+    ] as const) {
+      reply = r;
+      expect(await categoryOf(await start())).toBe(expected);
+      await new Promise(r2 => server.close(r2));
+    }
   });
 });

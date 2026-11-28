@@ -49,6 +49,7 @@ describe('server surface', () => {
       'get_paycheck_year_to_date',
       'get_paychecks_clearing_status',
       'get_schedule_next_dates',
+      'get_sync_status',
       'list_account_groups',
       'list_accounts',
       'list_business_calendars',
@@ -255,7 +256,9 @@ describe('errors', () => {
       .mockImplementation(() => true);
     const res = await call('list_payees');
     expect(res.isError).toBe(true);
-    expect(res.text).toBe('list_payees failed. See the server log.');
+    expect(res.text).toBe(
+      'list_payees failed. retryable=false. See the server log.',
+    );
     const logged = stderr.mock.calls.map(c => String(c[0])).join('');
     expect(logged).toContain('[redacted]');
     expect(logged).not.toContain(SECRET);

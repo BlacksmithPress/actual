@@ -10,7 +10,7 @@ import { SCOPES } from '#grants';
 import type { Grant, Scope } from '#grants';
 import { cellLimit, deleteLimit, reconcileLimit, rowLimit } from '#limits';
 import type { Limits } from '#limits';
-import { Refusal } from '#refusal';
+import { failure, Refusal } from '#refusal';
 import { withText } from '#sanitize';
 
 import { UNDOABLE } from './declarations';
@@ -200,8 +200,16 @@ export type RegisterWriteTool = <S extends z.ZodRawShape>(
   access: Access,
 ) => void;
 
+/**
+ * One call's time-bound state (design D4): `expired` once the bound is
+ * reached, `writing` the write_id once the attempt line is appended.
+ */
+export type CallState = { expired: boolean; writing?: string };
+
 /** One call's write context, built by the server's wrapper. */
 export type WriteLog = {
+  /** The call's time-bound state; absent outside the server's wrapper. */
+  call?: CallState;
   /** The audit log file. */
   path: string;
   /** Removes secrets from an error before it goes to stderr. */
@@ -356,6 +364,14 @@ export async function loggedWrite<R extends object>(
   }
 
   const call_id = randomUUID();
+  // Every write passes here: once the bound is reached nothing may be written (design D4)
+  if (log.call?.expired) {
+    throw failure(
+      'The call reached its time bound before it wrote. Nothing changed.',
+      'timeout',
+      true,
+    );
+  }
   appendAudit(
     log.path,
     {
@@ -369,6 +385,7 @@ export async function loggedWrite<R extends object>(
     },
     log.identity,
   );
+  if (log.call) log.call.writing = call_id;
 
   const outcomeLine = (o: WriteOutcome, status: 'ok' | 'failed') =>
     appendAudit(

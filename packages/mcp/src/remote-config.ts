@@ -1,7 +1,13 @@
 import { homedir } from 'os';
 import { basename, join, resolve } from 'path';
 
-import { labelHost, readSecretFile, resolveCredential } from './config';
+import {
+  labelHost,
+  positiveInt,
+  readSecretFile,
+  resolveCredential,
+  toolTimeoutMs,
+} from './config';
 import type { McpConfig } from './config';
 import { loadLimits } from './limits';
 import { isLoopbackUri } from './oauth';
@@ -14,7 +20,6 @@ export type RemoteConfig = McpConfig & {
   allowedHosts: string[];
   /** Browser origins accepted when a request carries `Origin`. */
   allowedOrigins: string[];
-  syncIntervalMs: number;
   rate: {
     perEndpoint: number;
     perPrefix: number;
@@ -60,19 +65,6 @@ function list(value: string | undefined, fallback: string[]) {
     .map(s => s.trim().toLowerCase())
     .filter(Boolean);
   return items.length > 0 ? items : fallback;
-}
-
-function positiveInt(
-  value: string | undefined,
-  fallback: number,
-  name: string,
-) {
-  if (value === undefined || value === '') return fallback;
-  const n = Number(value);
-  if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`${name} must be a positive whole number.`);
-  }
-  return n;
 }
 
 /**
@@ -242,6 +234,7 @@ export function loadRemoteConfig(env: Env, argv: string[] = []): RemoteConfig {
     },
     allowedHosts,
     allowedOrigins: list(env.ACTUAL_MCP_ALLOWED_ORIGINS, []),
+    toolTimeoutMs: toolTimeoutMs(env),
     syncIntervalMs:
       positiveInt(
         env.ACTUAL_MCP_SYNC_INTERVAL_SECONDS,
