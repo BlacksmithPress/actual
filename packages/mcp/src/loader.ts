@@ -8,6 +8,8 @@ import { assertTokenNotAdmin } from './production-guard';
 import { classify, failure, Refusal } from './refusal';
 import { createServer } from './server';
 import {
+  recordAttempt,
+  recordFailed,
   recordLoaded,
   setSyncBound,
   startRetrySchedule,
@@ -18,6 +20,11 @@ import {
 const LOADING = failure(
   'The budget is still loading. Try again shortly. Nothing changed.',
   undefined,
+  true,
+);
+const SLOW = failure(
+  'The budget is still loading: the server has not answered within the time bound. Try again shortly. Nothing changed.',
+  'timeout',
   true,
 );
 const HELD = failure(
@@ -64,20 +71,34 @@ export async function runStdio(
       throw HELD;
     }
     if (gate === HELD) gate = LOADING;
-    if (config.env === 'production') {
-      try {
-        await guard(config);
-      } catch (error) {
-        if (classify(error).category !== 'unreachable') {
-          // Fixed text: the guard never names the token or the URL
-          process.stderr.write(`actual-mcp: ${(error as Error).message}\n`);
-          stopSchedule();
-          exit(1);
+    recordAttempt();
+    // A load that outlasts the call time bound is reported failed until it succeeds
+    const hung = setTimeout(() => {
+      recordFailed();
+      if (gate === LOADING) gate = SLOW;
+    }, config.toolTimeoutMs);
+    hung.unref();
+    try {
+      if (config.env === 'production') {
+        try {
+          await guard(config);
+        } catch (error) {
+          if (classify(error).category !== 'unreachable') {
+            // Fixed text: the guard never names the token or the URL
+            process.stderr.write(`actual-mcp: ${(error as Error).message}\n`);
+            stopSchedule();
+            exit(1);
+          }
+          throw error;
         }
-        throw error;
       }
+      await open(config);
+    } catch (error) {
+      recordFailed();
+      throw error;
+    } finally {
+      clearTimeout(hung);
     }
-    await open(config);
     recordLoaded();
     gate = undefined;
   };

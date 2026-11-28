@@ -394,7 +394,9 @@ after the client is initialized. Until it is loaded every tool but `get_sync_sta
 nothing: "still loading" (`retryable=true`) during the first try, then the failure's category. A
 failed load, including a wrong password, is retried in the same process: after `unreachable` or
 `timeout` after 5 seconds, doubling up to `ACTUAL_MCP_SYNC_INTERVAL_SECONDS`, otherwise after the
-interval. Once loaded it syncs on the same schedule, sooner after a failure. Config and data
+interval. Each load is an attempt in `get_sync_status`: `last_attempt` is set when it starts and
+`last_attempt_failed` when it fails or outlasts the call time bound (the answer then says
+`category=timeout`, retryable). Once loaded it syncs on the same schedule, sooner after a failure. Config and data
 directory errors still stop the start.
 
 **Every call is bounded.** A call that runs past `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS` (both entries)

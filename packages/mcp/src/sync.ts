@@ -45,6 +45,20 @@ export function recordSync(ok: boolean) {
   };
 }
 
+/** A load attempt starts (design D2: a load is an attempt as a sync is); `loaded` stays as it is. */
+export function recordAttempt() {
+  state = {
+    ...state,
+    lastAttempt: new Date().toISOString(),
+    lastAttemptFailed: false,
+  };
+}
+
+/** The attempt under way failed, or outlasted the call time bound. */
+export function recordFailed() {
+  state = { ...state, lastAttemptFailed: true };
+}
+
 /** Marks the budget loaded; its download is the first successful sync. */
 export function recordLoaded() {
   state = { ...state, loaded: true };

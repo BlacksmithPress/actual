@@ -198,6 +198,49 @@ describe('The stdio server answers before the budget is loaded', () => {
   });
 });
 
+describe('A load is a sync attempt in get_sync_status', () => {
+  const status = async () => JSON.parse((await call('get_sync_status')).text);
+
+  it('A load held past the bound is reported failed, still not loaded', async () => {
+    const open = vi.fn(() => new Promise<void>(() => undefined));
+    await start(
+      stdioConfig('http://127.0.0.1:1', {
+        ACTUAL_MCP_TOOL_TIMEOUT_SECONDS: '1',
+      }),
+      { open },
+    );
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    const early = await status();
+    expect(early).toMatchObject({ loaded: false, last_attempt_failed: false });
+    expect(early.last_attempt).toEqual(expect.any(String));
+    await sleep(1_200);
+    expect(await status()).toMatchObject({
+      loaded: false,
+      last_attempt: early.last_attempt,
+      last_attempt_failed: true,
+      last_success: null,
+    });
+    expect((await call('list_accounts')).text).toMatch(
+      /category=timeout retryable=true/,
+    );
+  });
+
+  it('A failing load is reported failed', async () => {
+    const open = vi.fn(async () => {
+      throw failure('Could not sign in to the Actual server', 'refused', false);
+    });
+    await start(stdioConfig('http://127.0.0.1:1'), { open });
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    await sleep(5);
+    expect(await status()).toMatchObject({
+      loaded: false,
+      last_attempt: expect.any(String),
+      last_attempt_failed: true,
+      last_success: null,
+    });
+  });
+});
+
 describe('The stdio MCP server never serves production with an administrator token', () => {
   async function guardAgainst(reply: (res: ServerResponse) => void) {
     const url = await listen(res => reply(res));
