@@ -11,7 +11,7 @@
 
 ## 2. Hosted entry
 
-- [ ] 2.1 `remote.ts` body cap, grant check, single-call rule, per-client and total limits, body deadline, and 408/413/429 that reach a client still sending. Tests first: each scenario of "Large requests are admitted only to attach", and `path` refused without any file read.
+- [ ] 2.1 `remote.ts` body cap, grant check, single-call rule, per-client and total limits, body deadline, and 408/413/429 that reach a client still sending. Tests first: each scenario of "Large requests are admitted only to attach" and "Large requests are bounded", and `path` refused without any file read.
 
 ## 3. Bridge (needs sc-5775, PR #529, merged)
 

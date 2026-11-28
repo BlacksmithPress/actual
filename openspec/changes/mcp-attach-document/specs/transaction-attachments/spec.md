@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Attach a document over MCP
-The MCP server SHALL attach a document to a transaction through `write_attach_document` by the app's own attach: the same accepted types and size limit, quota, need for a sync server, encryption with the budget key, upload before the record, and split-parent ownership. A document attached this way SHALL be indistinguishable from one attached in the app, and SHALL show, open and be removable on desktop and phone as any other. A refusal SHALL say why and SHALL attach nothing. When the owning transaction already has a live attachment with identical content, the tool SHALL succeed with that attachment's id, say it was already attached, and upload and record nothing.
+The MCP server SHALL attach a document to a transaction through `write_attach_document` by the app's own attach: the same accepted types and size limit, quota, need for a sync server, encryption with the budget key, upload before the record, and split-parent ownership. A document attached this way SHALL be indistinguishable from one attached in the app, and SHALL show, open and be removable on desktop and phone as any other. A refusal SHALL say why and SHALL attach nothing.
 
 #### Scenario: Attached by an assistant, opened in the app
 - **GIVEN** a budget with an encryption key
@@ -17,6 +17,14 @@ The MCP server SHALL attach a document to a transaction through `write_attach_do
 #### Scenario: Refused content
 - **WHEN** an agent attaches a HEIC image, a text file named `receipt.pdf`, or an 11 MB PDF with the default limits
 - **THEN** the call fails with the reason, and nothing is uploaded or recorded
+
+#### Scenario: Storage full
+- **GIVEN** a budget at its document quota
+- **WHEN** an agent attaches a document
+- **THEN** the call fails saying the budget's document storage is full, and nothing is attached
+
+### Requirement: Attaching the same content again over MCP
+When the owning transaction already has a live attachment with identical content, the tool SHALL succeed with that attachment's id, say it was already attached, and upload and record nothing.
 
 #### Scenario: The same call twice
 - **WHEN** an agent attaches a PDF to a transaction and makes the same call again
@@ -39,11 +47,6 @@ The MCP server SHALL attach a document to a transaction through `write_attach_do
 #### Scenario: Removed, or different
 - **WHEN** the only identical attachment was removed, or the new file differs
 - **THEN** the file is attached
-
-#### Scenario: Storage full
-- **GIVEN** a budget at its document quota
-- **WHEN** an agent attaches a document
-- **THEN** the call fails saying the budget's document storage is full, and nothing is attached
 
 ## MODIFIED Requirements
 
