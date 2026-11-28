@@ -173,6 +173,10 @@ function whyNot(e: Entry) {
   if (tool in NOT_UNDOABLE) return NOT_UNDOABLE[tool];
   if (e.attempt?.schema !== 2) return 'written before undo existed';
   if (!(tool in UNDOABLE)) return 'this kind of write is not undoable yet';
+  // Every row was skipped as a duplicate
+  if (tool === 'write_create_transactions' && changesOf(e).length === 0) {
+    return 'nothing was created';
+  }
   if (
     tool in NEXT_FIELD &&
     !changesOf(e).some(c => c.field === NEXT_FIELD[tool])

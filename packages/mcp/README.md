@@ -54,7 +54,7 @@ and prompt on every write.
 
 | Tool                               | Needs                                                      | Changes                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `write_create_transactions`        | `transactions:write`                                       | Adds transactions to one account (date, cents, payee, category, notes)                                                                                                                                                                                                                                                                                                                          |
+| `write_create_transactions`        | `transactions:write`                                       | Adds transactions to one account (date, cents, payee, category, notes); a row with a known `imported_id` is skipped                                                                                                                                                                                                                                                                             |
 | `write_update_transactions`        | `transactions:write`                                       | Sets category, payee, notes, amount, date, account or cleared of transactions                                                                                                                                                                                                                                                                                                                   |
 | `write_set_budget_amount`          | `budget:write`                                             | Sets one category's budgeted amount for a month                                                                                                                                                                                                                                                                                                                                                 |
 | `write_set_budget_amounts`         | `budget:write`                                             | Sets up to the cell limit (500 by default) of category-and-month amounts in one call; a bad cell refuses all, and a stop names applied, failed and not-written cells                                                                                                                                                                                                                            |
@@ -131,6 +131,19 @@ only expense groups can be created.
   Under `confirm_destructive`, undoing a create goes through the dry run and `confirm` like a delete.
 - **Ids only.** Accounts, transactions, payees, categories and paychecks are named by the ids the
   read tools return. A name where an id belongs is refused, never looked up.
+- **Resending a create is safe with `imported_id`.** Each `write_create_transactions` row takes
+  an optional `imported_id` (1 to 200 characters; an unpaired surrogate, as from cutting an
+  emoji in half, is refused). A row whose id is already on a transaction of
+  the same account (split parents included, deleted ones not), or on an earlier row of the call,
+  is skipped; the id must match exactly, nothing else is compared and no existing transaction
+  changes. The result lists skipped rows in `duplicates`: `{ index, transaction_id }` or
+  `{ index, same_as_index }`. A call with any id syncs first and is refused, changing nothing, if
+  the sync fails. Rows without an id are created every time. Use your own id prefix (the job's
+  name): an id a bank or file import used in that account is skipped, and a later bank sync can
+  replace a row's id with the bank's, so a resend after that creates the row again. The stdio and
+  hosted entries each check their own copy, so the same batch sent to both at once can be created
+  twice. A resend also creates a deleted row again, or one since
+  moved to another account.
 - **Moved history keeps no category.** A call that would leave a categorized transaction on a
   moved account's history before its budget start date, or on its offset line (they are already
   in the starting balance), is refused whole; do that in the app. Notes and payee can still change.
@@ -162,7 +175,9 @@ only expense groups can be created.
   `<data dir>.audit.jsonl` (by default `~/Library/Application Support/actual-mcp/<env>-writes.audit.jsonl`),
   mode 0600: the time, tool, ids and each field's before and after values, and `scopes`, the scopes
   the connection held (on the hosted entry also `grant`, below). It never holds a credential. If the line can't be appended, the write doesn't run. A
-  `write_create_transactions` line names the account and the new rows. Attempt lines carry
+  `write_create_transactions` line names the account and the new rows, and `skipped` lists the
+  duplicates with their `imported_id`; a call that skipped every row logs both lines and cannot be
+  undone ("nothing was created"). Attempt lines carry
   `schema: 2` (a line without it is version 1 and not undoable); an undo's lines carry `undoes`.
 - **Outcome line.** After each write the server appends a second line with the same `call_id`:
   `status` (`ok` or `failed`), the ids `applied`, what `failed`, the ids `created` and, after a
@@ -436,13 +451,15 @@ fails with `category=timeout`. Its result is discarded when it arrives; one fixe
 nothing changed (`retryable=true`) and never writes afterwards. One that had started says its
 outcome is unknown (`retryable=false`) and names its `write_id`: look it up in `list_writes`. Its
 outcome line is appended when the engine call settles, and it keeps the write lock until then, so
-later writes are refused, retryable, nothing changed.
+later writes are refused, retryable, nothing changed. The exception: a
+`write_create_transactions` call whose every row has an `imported_id` is `retryable=true` after a
+timeout, and says to resend the same batch.
 
 **Errors say why.** A failure reads `<tool> failed. category=<c> retryable=<true|false>.` plus, for
 our own refusals, the reason. Categories: `unreachable` (network failure, server error),
 `session_expired` (token expired or revoked), `timeout`, `refused` (a refusal, a rejected sign-in).
 A failure of unknown cause has no category and is not retryable. A write that started is never
-retryable.
+retryable, except a timed-out create in which every row has an `imported_id`.
 
 **One writes process.** The `--writes` entry holds an exclusive lock on `<data dir>.lock` (mode 0600) while it runs; the operating system drops it when the process ends, even when killed. A
 second `--writes` process on the same data directory stays up but opens nothing: every tool but

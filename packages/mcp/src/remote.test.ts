@@ -236,6 +236,48 @@ describe('a separate hosted entry', () => {
     for (const line of mine) expect(line.grant).toMatch(/^[0-9a-f]{12}$/);
   });
 
+  it('A hosted create skips a known imported_id and audits both', async () => {
+    const grants = grantsFile([
+      {
+        subject: 'oauth-sub-i',
+        client: 'c1',
+        scopes: ['budget:read', 'transactions:write'],
+      },
+    ]);
+    await start(
+      { grantsFile: grants.path },
+      { authenticate: () => ({ clientId: 'c1', subject: 'oauth-sub-i' }) },
+      { count: 1 },
+    );
+    await connect();
+    // The fixture has no sync server
+    vi.spyOn(api, 'sync').mockResolvedValue(undefined);
+    const create = (...ids: string[]) =>
+      callTool('write_create_transactions', {
+        account_id: fixture.accountId,
+        transactions: ids.map(imported_id => ({
+          date: '2026-02-01',
+          amount: -100,
+          imported_id,
+        })),
+      });
+    const first = await create('a');
+    const res = await create('a', 'b');
+    expect(res.json.items).toHaveLength(1);
+    expect(res.json.duplicates).toEqual([
+      { index: 0, transaction_id: first.json.items[0].id },
+    ]);
+    const attempt = readFileSync(AUDIT, 'utf8')
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l))
+      .find(l => l.call_id === res.json.write_id && l.phase === 'attempt');
+    expect(attempt).toMatchObject({
+      subject: 'oauth-sub-i',
+      skipped: [{ index: 0, imported_id: 'a' }],
+    });
+  });
+
   it('An existing connection gains writes, then loses them, with no restart', async () => {
     const grants = grantsFile([
       { subject: 'oauth-sub-g', client: 'c1', scopes: ['budget:read'] },
