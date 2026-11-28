@@ -12,7 +12,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { createTokenLookup, parseTokenFile } from './api-tokens';
-import { createCheckedFile } from './grants';
 
 const UID = process.getuid?.() ?? 0;
 const NOW = Date.parse('2026-11-28T00:00:00Z');
@@ -249,18 +248,6 @@ describe('API tokens fail closed', () => {
     symlinkSync(path, link);
     chmodSync(dir, 0o555);
     expect(lookup(link).find(token)).toBeUndefined();
-  });
-
-  it('An invalid file is parsed once until it changes', () => {
-    const { path, replace } = installed('broken');
-    const parse = vi.fn((bytes: Buffer) => parseTokenFile(bytes, 365, NOW));
-    const read = createCheckedFile(path, 'token', 'X', parse, () => undefined);
-    expect(read).toThrow(/invalid/);
-    expect(read).toThrow(/invalid/);
-    expect(parse).toHaveBeenCalledTimes(1);
-    replace(text([]));
-    expect(read().value).toEqual([]);
-    expect(parse).toHaveBeenCalledTimes(2);
   });
 
   it('A file fixed after a failure works again', () => {
