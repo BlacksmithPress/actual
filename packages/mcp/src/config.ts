@@ -66,6 +66,10 @@ export type McpConfig = {
   auditLog: string;
   /** Every secret the server holds, for scrubbing. */
   secrets: string[];
+  /** The call time bound (`ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`, 1 to 30 s). */
+  toolTimeoutMs: number;
+  /** How often the loaded budget syncs (`ACTUAL_MCP_SYNC_INTERVAL_SECONDS`). */
+  syncIntervalMs: number;
 };
 
 type Env = Record<string, string | undefined>;
@@ -84,6 +88,31 @@ export function labelHost(serverUrl: string): { host: string; env: EnvLabel } {
   if (LOCAL_HOSTS.includes(host)) return { host, env: 'local' };
   if (host === STAGING_HOST) return { host, env: 'staging' };
   return { host, env: 'production' };
+}
+
+export function positiveInt(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`${name} must be a positive whole number.`);
+  }
+  return n;
+}
+
+/** The call time bound in ms, both entries: 30 s by default, 1 to 30; anything else stops the start. */
+export function toolTimeoutMs(env: Env) {
+  const value = env.ACTUAL_MCP_TOOL_TIMEOUT_SECONDS;
+  if (value === undefined) return 30_000;
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 30) {
+    throw new Error(
+      'ACTUAL_MCP_TOOL_TIMEOUT_SECONDS must be a whole number of seconds from 1 to 30.',
+    );
+  }
+  return Number(value) * 1000;
 }
 
 function required(env: Env, name: string): string {
@@ -214,6 +243,12 @@ export function loadConfig(
         'Set ACTUAL_MCP_ALLOW_PRODUCTION=1 to allow it.',
     );
   }
+  // A password could sign in an administrator, and there is no token to check (design D7)
+  if (label === 'production' && password) {
+    throw new Error(
+      'On a production host the stdio server signs in only with ACTUAL_SESSION_TOKEN_FILE, never ACTUAL_PASSWORD.',
+    );
+  }
   // The writes entry has its own copy, so a write that ends before it syncs
   // never sits in the copy a read entry opens and syncs.
   const writes = argv.includes('--writes');
@@ -240,6 +275,13 @@ export function loadConfig(
     secrets: [password, sessionToken, encryptionPassword].filter(
       (s): s is string => Boolean(s),
     ),
+    toolTimeoutMs: toolTimeoutMs(env),
+    syncIntervalMs:
+      positiveInt(
+        env.ACTUAL_MCP_SYNC_INTERVAL_SECONDS,
+        300,
+        'ACTUAL_MCP_SYNC_INTERVAL_SECONDS',
+      ) * 1000,
   };
 }
 

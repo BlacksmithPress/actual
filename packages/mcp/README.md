@@ -28,6 +28,7 @@ List tools take `limit` (default 50, at most 200) and `cursor`, and return `has_
 | `list_schedules`, `list_rules`         | Schedules (payee and account ids, amount operator and amount, date definition, auto-post, managing paycheck); rules with conditions and actions |
 | `run_query`                            | A read-only ActualQL select over one table; all else refused                                                                                    |
 | `sync_budget`                          | Syncs the local copy with the server (see below)                                                                                                |
+| `get_sync_status`                      | `loaded`, `last_success`, `last_attempt` and `last_attempt_failed`; answers while the budget is still loading                                   |
 
 Fork read tools (all take ids, never names):
 
@@ -366,19 +367,55 @@ Register the write entry beside the read entry, so a session can load reads with
 Environment variables only (the same names as the CLI). Never put secrets on the command line:
 any argument other than `--writes` is a usage error.
 
-| Variable                      | Required | Meaning                                                                                              |
-| ----------------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
-| `ACTUAL_SERVER_URL`           | yes      | Sync server URL                                                                                      |
-| `ACTUAL_PASSWORD`             | one of   | Sync server password                                                                                 |
-| `ACTUAL_SESSION_TOKEN_FILE`   | one of   | Path to a mode 0400 file holding a minted session token; signs in without a password                 |
-| `ACTUAL_SYNC_ID`              | yes      | Budget sync ID                                                                                       |
-| `ACTUAL_ENCRYPTION_PASSWORD`  | no       | End-to-end encryption key                                                                            |
-| `ACTUAL_DATA_DIR`             | no       | Default `~/Library/Application Support/actual-mcp/<env>` (`<env>-writes` with `--writes`), mode 0700 |
-| `ACTUAL_MCP_ALLOW_PRODUCTION` | no       | `1` to allow any other host.                                                                         |
+| Variable                           | Required | Meaning                                                                                              |
+| ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| `ACTUAL_SERVER_URL`                | yes      | Sync server URL                                                                                      |
+| `ACTUAL_PASSWORD`                  | one of   | Sync server password                                                                                 |
+| `ACTUAL_SESSION_TOKEN_FILE`        | one of   | Path to a mode 0400 file holding a minted session token; signs in without a password                 |
+| `ACTUAL_SYNC_ID`                   | yes      | Budget sync ID                                                                                       |
+| `ACTUAL_ENCRYPTION_PASSWORD`       | no       | End-to-end encryption key                                                                            |
+| `ACTUAL_DATA_DIR`                  | no       | Default `~/Library/Application Support/actual-mcp/<env>` (`<env>-writes` with `--writes`), mode 0700 |
+| `ACTUAL_MCP_ALLOW_PRODUCTION`      | no       | `1` to allow any other host.                                                                         |
+| `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS`  | no       | The call time bound, 1 to 30 (default 30); any other value stops the start                           |
+| `ACTUAL_MCP_SYNC_INTERVAL_SECONDS` | no       | How often the loaded budget syncs (default 300)                                                      |
 
 The host decides the environment: `actual-staging.owl-becrux.ts.net` is `staging`, `localhost`,
 `127.0.0.1` and `[::1]` are `local`, anything else is `production` and refused unless
 `ACTUAL_MCP_ALLOW_PRODUCTION=1`.
+
+**Production on stdio.** On a production host stdio signs in only with `ACTUAL_SESSION_TOKEN_FILE`; a
+password is refused at start. Before the first sign-in it checks that the token's user is exactly
+BASIC: anything else (ADMIN, another permission, a rejected token) ends the process with fixed text,
+having served nothing. While the server can't be reached it serves nothing, answers
+`category=unreachable`, and checks again.
+
+**Loading.** The stdio entry answers `initialize` at once and loads the budget in the background,
+after the client is initialized. Until it is loaded every tool but `get_sync_status` fails, changing
+nothing: "still loading" (`retryable=true`) during the first try, then the failure's category. A
+failed load, including a wrong password, is retried in the same process: after `unreachable` or
+`timeout` after 5 seconds, doubling up to `ACTUAL_MCP_SYNC_INTERVAL_SECONDS`, otherwise after the
+interval. Once loaded it syncs on the same schedule, sooner after a failure. Config and data
+directory errors still stop the start.
+
+**Every call is bounded.** A call that runs past `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS` (both entries)
+fails with `category=timeout`. Its result is discarded when it arrives; one fixed stderr line
+(tool name, call id, `ok` or `failed`) records it. A write that had not started writing says
+nothing changed (`retryable=true`) and never writes afterwards. One that had started says its
+outcome is unknown (`retryable=false`) and names its `write_id`: look it up in `list_writes`. Its
+outcome line is appended when the engine call settles, and it keeps the write lock until then, so
+later writes are refused, retryable, nothing changed.
+
+**Errors say why.** A failure reads `<tool> failed. category=<c> retryable=<true|false>.` plus, for
+our own refusals, the reason. Categories: `unreachable` (network failure, server error),
+`session_expired` (token expired or revoked), `timeout`, `refused` (a refusal, a rejected sign-in).
+A failure of unknown cause has no category and is not retryable. A write that started is never
+retryable.
+
+**One writes process.** The `--writes` entry holds an exclusive lock on `<data dir>.lock` (mode 0600) while it runs; the operating system drops it when the process ends, even when killed. A
+second `--writes` process on the same data directory stays up but opens nothing: every tool but
+`get_sync_status` answers `category=refused retryable=true` ("another copy of this server is using
+the budget"), and it tries the lock every 5 seconds. A client starting one copy per job should
+retry with a delay. The read entry takes no lock.
 
 The data directory is refused if it is looser than 0700 or under a synced or vault location (Dropbox, iCloud, Obsidian, `Library/CloudStorage`, `~/Documents`, `~/Desktop`), checked after resolving symlinks.
 
@@ -394,7 +431,7 @@ Credentials come from the 1Password Environment "Actual Agents", mounted as a lo
 
 ## Hosted entry (`actual-mcp-http`)
 
-A separate, read-write entry that serves the `--writes` entry's tools plus `get_sync_status` over stateless
+A separate, read-write entry that serves the `--writes` entry's tools (`get_sync_status` included) over stateless
 streamable HTTP on `POST /mcp`. The stdio entry above is unchanged and still opens no listener.
 Every request needs a token from the entry's own OAuth 2.1 authorization server (below); the entry
 cannot start without it. It is not deployed by this change.
@@ -448,6 +485,8 @@ administrator or it cannot be validated. A loopback server needs a loopback list
 - **Fresh copy.** It syncs at start and every `ACTUAL_MCP_SYNC_INTERVAL_SECONDS` (default 300),
   one sync at a time (the schedule and `sync_budget` share a lock), keeps serving the last copy when
   a sync fails, and `get_sync_status` shows the last success and whether the latest attempt failed.
+  Calls are bounded by `ACTUAL_MCP_TOOL_TIMEOUT_SECONDS` as on stdio. It still signs in and loads
+  before it listens, and exits when that fails.
 - **Access records.** Refusals and each tool call's name and outcome, with the client id and time,
   go to stderr as JSON lines. Tokens, secrets, arguments and budget data are never recorded.
 - Also set `ACTUAL_SERVER_URL`, `ACTUAL_SYNC_ID`, `ACTUAL_MCP_LISTEN_HOST` (default `127.0.0.1`) and

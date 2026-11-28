@@ -1,6 +1,7 @@
 import * as api from '@actual-app/api';
 
 import type { McpConfig } from './config';
+import { classify, failure } from './refusal';
 
 let userId = 'unknown';
 let engine: Awaited<ReturnType<typeof api.init>> | null = null;
@@ -42,9 +43,16 @@ export async function lookupUserId(
   }
 }
 
+/** Fixed text with the cause's category (design D5); the cause itself is dropped. */
+function failed(message: string, cause: unknown) {
+  const { category, retryable } = classify(cause);
+  return failure(message, category, retryable);
+}
+
 /**
  * Signs in and loads the budget. Failures carry fixed text only: the
- * underlying error can echo the URL or server response, so it is dropped.
+ * underlying error can echo the URL or server response, so it is dropped;
+ * only its category is kept. A failure closes the engine, so a retry starts clean.
  */
 export async function openBudget(config: McpConfig) {
   try {
@@ -59,17 +67,18 @@ export async function openBudget(config: McpConfig) {
         ? { ...base, sessionToken: config.sessionToken }
         : { ...base, password: config.password ?? '' },
     );
-  } catch {
-    throw new Error('Could not sign in to the Actual server');
+  } catch (error) {
+    await closeBudget().catch(() => undefined);
+    throw failed('Could not sign in to the Actual server', error);
   }
   userId = await lookupUserId(internal());
   try {
     await api.downloadBudget(config.syncId, {
       password: config.encryptionPassword,
     });
-  } catch {
-    await closeBudget();
-    throw new Error('Could not load the budget');
+  } catch (error) {
+    await closeBudget().catch(() => undefined);
+    throw failed('Could not load the budget', error);
   }
 }
 

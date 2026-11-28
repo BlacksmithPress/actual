@@ -1,4 +1,4 @@
-import { Refusal } from './refusal';
+import { failure } from './refusal';
 
 /** How long a write waits for the one before it; a slow engine call can't stall writes forever. */
 export const WRITE_LOCK_WAIT_MS = 30_000;
@@ -22,8 +22,10 @@ export async function withWriteLock<T>(
     timer = setTimeout(
       () =>
         reject(
-          new Refusal(
+          failure(
             'Another write is still running. Try again shortly. Nothing changed.',
+            'refused',
+            true,
           ),
         ),
       waitMs,

@@ -11,7 +11,6 @@ import type { OAuthServer } from './oauth';
 import type { RemoteConfig } from './remote-config';
 import { scrubSecrets } from './sanitize';
 import { createServer } from './server';
-import { registerSyncStatusTool } from './sync';
 
 /** Who is calling. `subject` is the OAuth subject (an id, never a token); the OAuth server supplies it. */
 export type Caller = { clientId: string; subject?: string };
@@ -371,7 +370,7 @@ export function createRemoteHttpServer(
 
     // Stateless: a fresh server and transport per request, nothing kept.
     const mcp = createServer(config.secrets, {
-      registerExtra: registerSyncStatusTool,
+      timeoutMs: config.toolTimeoutMs,
       auditLog: config.auditLog,
       limits: config.limits,
       identity: { user_id: actingUserId(), subject },

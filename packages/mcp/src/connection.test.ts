@@ -26,6 +26,8 @@ describe('openBudget', () => {
       writes: false,
       limits: DEFAULT_LIMITS,
       auditLog: '',
+      toolTimeoutMs: 30_000,
+      syncIntervalMs: 300_000,
       secrets: [password, encryptionPassword],
     }).then(
       () => null,

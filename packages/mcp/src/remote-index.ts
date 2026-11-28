@@ -8,7 +8,7 @@ import { createRecorder, createRemoteHttpServer } from './remote';
 import { loadRemoteConfig } from './remote-config';
 import { registerShutdown } from './shutdown';
 import { redirectConsoleToStderr } from './stdio';
-import { recordSync, startSyncSchedule } from './sync';
+import { recordLoaded, setSyncBound, startSyncSchedule } from './sync';
 
 async function main() {
   redirectConsoleToStderr();
@@ -29,7 +29,8 @@ async function main() {
   });
   const server = createRemoteHttpServer(config, { oauth });
   await openBudget(config);
-  recordSync(true); // the download is the sync at start
+  recordLoaded(); // the download is the sync at start
+  setSyncBound(config.toolTimeoutMs);
   const stopSync = startSyncSchedule(config.syncIntervalMs);
 
   // A daemon's stdin may be closed or absent: only signals stop it.

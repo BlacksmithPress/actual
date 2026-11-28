@@ -28,7 +28,10 @@ export async function startHarness(
     grant,
     client: clientId,
     limits,
+    timeoutMs,
   }: {
+    /** The call time bound; the server's default when not given. */
+    timeoutMs?: number;
     writes?: boolean;
     identity?: Identity;
     grant?: Grant;
@@ -55,6 +58,7 @@ export async function startHarness(
       grant: () => effective,
       client: as,
       limits: { ...DEFAULT_LIMITS, ...limits },
+      timeoutMs,
     }).connect(serverT);
     const client = new Client({ name: 'test', version: '0' });
     await client.connect(clientT);

@@ -87,6 +87,7 @@ function remoteConfig(
     allowedHosts: [new URL(oauth.publicUrl).hostname],
     allowedOrigins: [],
     syncIntervalMs: 300_000,
+    toolTimeoutMs: 30_000,
     rate: {
       perEndpoint: 1000,
       perClient: 1000,

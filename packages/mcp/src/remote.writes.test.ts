@@ -26,6 +26,7 @@ const config: RemoteConfig = {
   allowedHosts: ['localhost'],
   allowedOrigins: [],
   syncIntervalMs: 300_000,
+  toolTimeoutMs: 30_000,
   rate: { perEndpoint: 60, perClient: 30, perPrefix: 1000, windowMs: 60_000 },
   oauth: {} as RemoteConfig['oauth'],
 };
