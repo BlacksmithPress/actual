@@ -132,7 +132,7 @@ Kiro Crew worker sessions (the Paperwork bot) start MCP servers from the raw con
 - It takes the token from the clipboard, never from an argument, a file or a prompt.
 - Before sending anything it refuses a token over 3800 characters or with a character outside `A-Za-z0-9+/=_.-`, a name outside `A-Za-z0-9._@-` or starting with `-`, a command line over 4000 bytes, and `NODE_DEBUG` or `NODE_OPTIONS` (the debug log would print the command). `security -i` reads a line into a buffer of about 4,096 bytes and runs what is left as another command.
 - It sends `add-generic-password -U` for the login keychain to `/usr/bin/security -i` on stdin, so the token is in no argument list. The item is created by `/usr/bin/security`, so the launcher is expected to read it with no dialog (checked in task 5.3).
-- `security -i` exits 0 even when its command fails, so the helper reads the item back and compares it with what it sent.
+- It does not rely on the exit status of `security -i`: it reads the item back and compares it with what it sent.
 - Once its arguments are accepted it clears the clipboard, whether it stored the token, refused it or failed, and says so if it cannot. Ken copies the token again to retry. A usage or `NODE_DEBUG`/`NODE_OPTIONS` refusal comes before it touches the clipboard.
 - It prints lengths and fixed lines only, never the value.
 

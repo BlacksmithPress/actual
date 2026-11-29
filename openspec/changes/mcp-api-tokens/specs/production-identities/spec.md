@@ -156,7 +156,7 @@ The service account token SHALL be written to its Keychain item by the fork's he
 
 #### Scenario: The helper takes only names as arguments
 
-- **WHEN** the service is missing, a name starts with `-` or has a character outside `A-Za-z0-9._@-`, or any other argument is given
+- **WHEN** the service or the account is missing, a name starts with `-` or has a character outside `A-Za-z0-9._@-`, or any other argument is given
 - **THEN** the helper prints its usage line, exits non-zero, and reads neither the clipboard nor the Keychain
 
 #### Scenario: Node debugging or options are set, for the Keychain helper

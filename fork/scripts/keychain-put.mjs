@@ -5,7 +5,7 @@
 // prompt of `security ... -w`, which keeps only 128 characters.
 // Design: openspec/changes/mcp-api-tokens Decision 14.
 //
-//   node keychain-put.mjs --service <name> [--account <name>]
+//   node keychain-put.mjs --service <name> --account <name>
 //
 // It sends `add-generic-password -U` (-U replaces an item, so the same command
 // rotates it) to `security -i` on stdin, reads the item back, compares, and
@@ -32,7 +32,7 @@ const MAX_LINE = 4000;
 // No space, quote or backslash: nothing `security -i` would read as syntax
 const TOKEN = /^[A-Za-z0-9+/=_.-]+$/;
 const NAME = /^[A-Za-z0-9._@][A-Za-z0-9._@-]*$/;
-const USAGE = 'usage: keychain-put --service <name> [--account <name>]';
+const USAGE = 'usage: keychain-put --service <name> --account <name>';
 
 class Failure extends Error {}
 
@@ -46,7 +46,7 @@ function readNames(argv) {
   } catch {
     throw new Failure(USAGE);
   }
-  const { service, account = userInfo().username } = values;
+  const { service, account } = values;
   if (![service, account].every(name => NAME.test(name ?? ''))) {
     throw new Failure(USAGE);
   }
@@ -91,8 +91,8 @@ function store(argv, { security, pbpaste, pbcopy }) {
     if (/[\s"'\\]/.test(keychain) || Buffer.byteLength(line) > MAX_LINE) {
       refuse('the names or the keychain path cannot be sent whole');
     }
-    // `security -i` exits 0 even when its command fails, so only the read-back
-    // says whether the value is stored
+    // The exit status is not relied on: only the read-back says whether the
+    // value is stored
     run(security, ['-i'], line);
     const back = run(security, [
       'find-generic-password',

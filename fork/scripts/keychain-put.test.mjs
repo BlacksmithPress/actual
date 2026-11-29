@@ -250,6 +250,7 @@ void test('The helper takes only names as arguments', () => {
   for (const args of [
     [],
     ['--account', 'acct'],
+    ['--service', 'svc'],
     [...NAMES, 'extra'],
     [...NAMES, '--token', 'x'],
     ['--service', 'two words'],
