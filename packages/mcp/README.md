@@ -624,28 +624,63 @@ put a file in. The hosted entry's 408 and 429 read `category=refused retryable=t
 `category=refused retryable=false`. A token whose grant may not write still sends the file (up to
 1,000,000 bytes) before the hosted entry refuses it.
 
-Kiro Crew: build once with `yarn build:mcp`, then add an entry like this. A production entry must be
-named `actual-production-bridge`.
+Kiro Crew: the entry starts the bridge through the fork's shared launcher
+(`fork/scripts/agent-secret-launcher.mjs`), which reads the token from a 1Password Environment, so
+the configuration holds no token or `secret://` value. Run both from a dedicated build checkout
+(`~/.local/share/actual-mcp/src`), pinned to a reviewed commit on `development` and built there with
+`yarn build:mcp`. Never run them from a working checkout: whatever is checked out there runs with
+both tokens. A production entry must be named `actual-production-bridge`. Replace each `<…>`:
 
 ```json
 {
   "mcpServers": {
     "actual-production-bridge": {
       "command": "node",
-      "args": ["/path/to/actual/packages/mcp/dist/mcp-bridge.js"],
+      "args": [
+        "/Users/<you>/.local/share/actual-mcp/src/fork/scripts/agent-secret-launcher.mjs",
+        "--keychain-service",
+        "<Keychain item service>",
+        "--keychain-account",
+        "<Keychain item account>",
+        "--environment",
+        "<1Password Environment>",
+        "--secret",
+        "ACTUAL_MCP_TOKEN",
+        "--",
+        "node",
+        "/Users/<you>/.local/share/actual-mcp/src/packages/mcp/dist/mcp-bridge.js"
+      ],
       "env": {
-        "ACTUAL_MCP_URL": "https://<hosted-host>/mcp",
-        "ACTUAL_MCP_TOKEN": "<from the Kiro Crew vault>"
+        "ACTUAL_MCP_URL": "https://<hosted-host>/mcp"
       }
     }
   }
 }
 ```
 
-Keep the token in Kiro Crew's vault, or in its user-level configuration file (mode 0600, outside
-every repository and every cloud-synced or backed-up folder), never in a workspace `.kiro/` inside a
-repository. **Any agent or process running as you on that computer can read the token** and use it:
-it can read the budget, and write whatever the token's grant allows.
+The launcher needs:
+
+- 1Password CLI 2.42.0 or later, with `op` and `node` on the entry's `PATH`.
+- A service account with read-only access to that one Environment, which holds the variable.
+- The service account's token in a login Keychain item with that service and account. Copy the
+  token, then run
+  `node /Users/<you>/.local/share/actual-mcp/src/fork/scripts/keychain-put.mjs --service <service> --account <account>`.
+  It prints the clipboard's and the stored length, which must match, then `OK`, and clears the
+  clipboard, also when it refuses the value or fails (copy the token again to retry). Running it
+  again replaces the value (rotation). Do not use
+  `security add-generic-password ... -w` at its prompt, which keeps only 128 characters. The helper
+  refuses a token over 3800 characters or with a character outside `A-Za-z0-9+/=_.-`.
+
+It reads the Keychain item, lists the Environment once, and starts the program with only the named
+variable added and every `OP_` variable removed. If any step fails, takes over 30 seconds or returns
+something unexpected, it prints one line naming the step and does not start the program. Neither script
+starts with `NODE_DEBUG` or `NODE_OPTIONS` set, which could log or expose the secrets. The same launcher starts any
+other program with another variable: only the arguments change.
+
+**Any agent or process running as you on that computer can read the secret**: it can ask the Keychain
+for the service account token, or read the running bridge's environment. With the API token it can
+read the budget, and write whatever the token's grant allows. The service account token works from
+any computer until the service account is revoked.
 
 ## Claude Code / Claude Desktop
 

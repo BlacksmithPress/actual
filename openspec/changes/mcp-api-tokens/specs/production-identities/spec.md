@@ -77,7 +77,7 @@ The secret and the service account token SHALL never appear in an argument list,
 
 ### Requirement: The launcher fails closed
 
-The launcher SHALL NOT start the program when the Keychain item is missing or unreadable, when the 1Password CLI is missing or fails, when a helper exceeds its time bound, when the output does not parse, or when the named variable is absent or empty. It SHALL write one fixed stderr line naming the failed step, never a value or exception text, exit non-zero, and use no fallback or retry.
+The launcher SHALL NOT start the program when the Keychain item is missing or unreadable, when the 1Password CLI is missing or fails, when a helper exceeds its time bound, when the output does not parse or names the variable twice, when the variable is absent or empty, when an argument is wrong, or when `NODE_DEBUG` or `NODE_OPTIONS` is set. It SHALL write one fixed stderr line naming the failed step, never a value or exception text, exit non-zero, and use no fallback or retry.
 
 #### Scenario: Missing Keychain item
 
@@ -105,10 +105,64 @@ The launcher SHALL NOT start the program when the Keychain item is missing or un
 - **WHEN** the launcher runs
 - **THEN** it says the output could not be read, the sentinel appears nowhere in its stderr or stdout, it exits non-zero, and the program is not started
 
+#### Scenario: Two entries with one name
+
+- **WHEN** the 1Password CLI's output has two entries with the named variable's name
+- **THEN** the launcher says the output could not be read, exits non-zero, and the program is not started
+
+#### Scenario: Wrong arguments
+
+- **WHEN** an option or the program is missing, a value starts with `-`, or the variable is not a variable name, starts with `OP_` or is `__proto__`
+- **THEN** the launcher prints its usage line, exits non-zero, runs neither helper, and does not start the program
+
+#### Scenario: Node debugging or options are set
+
+- **WHEN** the launcher is started with `NODE_DEBUG` or `NODE_OPTIONS` set
+- **THEN** it says which to unset, exits non-zero, runs neither helper, and does not start the program
+
 #### Scenario: Missing secret
 
 - **WHEN** the Environment has no variable of that name, or it is empty
 - **THEN** the launcher names the missing variable, exits non-zero, and the program is not started, even if the caller's environment set that variable
+
+### Requirement: The Keychain helper stores the service account token whole
+
+The service account token SHALL be written to its Keychain item by the fork's helper, which reads it from the clipboard, sends it only on the standard input of `security -i`, reads the item back and compares. Once its arguments are accepted it SHALL clear the clipboard, also when it refuses or fails. It SHALL send nothing when the token is over 3800 characters or has a character outside `A-Za-z0-9+/=_.-`, and SHALL print lengths and fixed lines only, never the value.
+
+#### Scenario: A long token is stored whole
+
+- **WHEN** the clipboard holds a token of up to 3800 accepted characters and the helper is run with a service and account
+- **THEN** the item holds the whole token, replacing any earlier value, the token is in no argument list or output, the clipboard is cleared, and the helper prints both lengths
+
+#### Scenario: A token the helper cannot send whole is refused
+
+- **WHEN** the clipboard is empty, holds more than 3800 characters or a character outside the accepted ones, or the command line would be over 4000 bytes
+- **THEN** the helper says nothing was stored, exits non-zero, runs no Keychain command, clears the clipboard, and prints no value
+
+#### Scenario: The stored value differs from the clipboard
+
+- **WHEN** reading the item back does not give the token that was sent
+- **THEN** the helper reports failure, exits non-zero, clears the clipboard, and prints no value
+
+#### Scenario: The clipboard cannot be read
+
+- **WHEN** the clipboard cannot be read
+- **THEN** the helper reports failure, exits non-zero, runs no Keychain command, and clears the clipboard
+
+#### Scenario: The clipboard cannot be cleared
+
+- **WHEN** clearing the clipboard fails
+- **THEN** the helper says so, exits non-zero, and prints no value
+
+#### Scenario: The helper takes only names as arguments
+
+- **WHEN** the service or the account is missing, a name starts with `-` or has a character outside `A-Za-z0-9._@-`, or any other argument is given
+- **THEN** the helper prints its usage line, exits non-zero, and reads neither the clipboard nor the Keychain
+
+#### Scenario: Node debugging or options are set, for the Keychain helper
+
+- **WHEN** the helper is started with `NODE_DEBUG` or `NODE_OPTIONS` set
+- **THEN** it says which to unset, exits non-zero, and reads neither the clipboard nor the Keychain
 
 ### Requirement: An agent service account reads only its own Environment
 
@@ -136,7 +190,7 @@ The Paperwork bot SHALL have its own Environment and service account, separate f
 #### Scenario: No value is handed to an agent
 
 - **WHEN** an agent prepares Ken's setup steps
-- **THEN** the steps have Ken enter the service account token and the API token himself, the Keychain value prompted rather than typed on a command line, and no value reaches the agent
+- **THEN** the steps have Ken enter the service account token and the API token himself, the Keychain item written by the helper from his clipboard rather than typed on a command line or at a prompt, and no value reaches the agent
 
 ## MODIFIED Requirements
 
