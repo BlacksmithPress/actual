@@ -54,7 +54,8 @@ function parseArgs(argv) {
   if (
     values.size !== OPTIONS.length ||
     !program ||
-    !/^(?!OP_)[A-Za-z_]\w*$/.test(variable)
+    // `env.__proto__ = value` is silently ignored
+    !/^(?!OP_|__proto__$)[A-Za-z_]\w*$/.test(variable)
   ) {
     throw new Failure(USAGE);
   }
@@ -151,8 +152,12 @@ export async function launch(argv, options = {}) {
 
   try {
     // Node's child_process debug log prints each child's environment, and
-    // Node reads the setting at start, so it cannot be turned off here
-    if (process.env.NODE_DEBUG) throw new Failure('unset NODE_DEBUG first');
+    // NODE_OPTIONS can load code or open a debugger here and in the program.
+    // Node reads both at start, so neither can be turned off from here. This
+    // catches an inherited setting; it cannot stop code NODE_OPTIONS preloads.
+    for (const name of ['NODE_DEBUG', 'NODE_OPTIONS']) {
+      if (process.env[name]) throw new Failure(`unset ${name} first`);
+    }
 
     const { service, account, environment, variable, program, args } =
       parseArgs(argv);

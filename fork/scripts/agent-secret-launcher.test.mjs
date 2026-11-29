@@ -409,8 +409,6 @@ void test('Output that does not parse', async () => {
     JSON.stringify([null, ...ENTRIES]),
     JSON.stringify([{ Name: 'ACTUAL_MCP_TOKEN', Value: SECRET }]),
     JSON.stringify([{ name: 'ACTUAL_MCP_TOKEN', value: [SECRET] }]),
-    // Two values for one name: neither is picked
-    JSON.stringify([...ENTRIES, ENTRIES[0]]),
   ];
   for (const stdout of outputs) {
     await assertFailsClosed(
@@ -445,6 +443,13 @@ void test('Missing secret', async () => {
   }
 });
 
+void test('Two entries with one name', async () => {
+  await assertFailsClosed(
+    setup({ op: { stdout: JSON.stringify([...ENTRIES, ENTRIES[0]]) } }),
+    'could not read the output of the 1Password CLI',
+  );
+});
+
 void test('A program that cannot be started', async () => {
   const paths = setup();
   await assertFailsClosed(paths, 'could not start the program', {
@@ -452,7 +457,7 @@ void test('A program that cannot be started', async () => {
   });
 });
 
-void test('Arguments that are wrong stop before any helper runs', async () => {
+void test('Wrong arguments', async () => {
   const good = argsFor(setup());
   const bad = [
     [],
@@ -464,6 +469,8 @@ void test('Arguments that are wrong stop before any helper runs', async () => {
     good.with(5, '--help'),
     good.with(7, 'NOT A NAME'),
     good.with(7, 'OP_SERVICE_ACCOUNT_TOKEN'),
+    // An object ignores this key: the program would start without the secret
+    good.with(7, '__proto__'),
   ];
   for (const args of bad) {
     const paths = setup();
@@ -475,13 +482,19 @@ void test('Arguments that are wrong stop before any helper runs', async () => {
   }
 });
 
-// Node's child_process debug log prints each child's whole environment
-void test('NODE_DEBUG would log the secrets, so nothing starts', async () => {
-  const paths = setup();
-  await assertFailsClosed(paths, 'unset NODE_DEBUG first', {
-    env: { NODE_DEBUG: 'child_process' },
-  });
-  assert.equal(calls(paths.security).length, 0);
+// Node's child_process debug log prints each child's whole environment, and
+// NODE_OPTIONS can load code or open a debugger in the launcher and the program
+void test('Node debugging or options are set', async () => {
+  for (const [name, value] of [
+    ['NODE_DEBUG', 'child_process'],
+    ['NODE_OPTIONS', '--no-warnings'],
+  ]) {
+    const paths = setup();
+    await assertFailsClosed(paths, `unset ${name} first`, {
+      env: { [name]: value },
+    });
+    assert.equal(calls(paths.security).length, 0);
+  }
 });
 
 void test('The real helpers are the system Keychain command and op, for 30 seconds', () => {
@@ -497,7 +510,7 @@ void test('The script runs when started through a symlink', async () => {
   const paths = setup();
   const link = join(paths.root, 'link.mjs');
   symlinkSync(LAUNCHER, link);
-  const child = spawn(process.execPath, [link]);
+  const child = spawn(process.execPath, [link], { env: {} });
   let stderr = '';
   child.stderr.on('data', data => (stderr += data));
   const code = await new Promise(resolve => child.on('close', resolve));

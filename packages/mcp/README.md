@@ -662,14 +662,19 @@ The launcher needs:
 
 - 1Password CLI 2.42.0 or later, with `op` and `node` on the entry's `PATH`.
 - A service account with read-only access to that one Environment, which holds the variable.
-- The service account's token in a login Keychain item with that service and account. Enter it at
-  the prompt (`security add-generic-password -s <service> -a <account> -w`, with `-w` last and no
-  value), never on a command line.
+- The service account's token in a login Keychain item with that service and account. Copy the
+  token, then run
+  `node /Users/<you>/.local/share/actual-mcp/src/fork/scripts/keychain-put.mjs --service <service> --account <account>`.
+  It prints the clipboard's and the stored length, which must match, then `OK`, and clears the
+  clipboard, also when it refuses the value or fails (copy the token again to retry). Running it
+  again replaces the value (rotation). Do not use
+  `security add-generic-password ... -w` at its prompt, which keeps only 128 characters. The helper
+  refuses a token over 3800 characters or with a character outside `A-Za-z0-9+/=_.-`.
 
 It reads the Keychain item, lists the Environment once, and starts the program with only the named
 variable added and every `OP_` variable removed. If any step fails, takes over 30 seconds or returns
-something unexpected, it prints one line naming the step and does not start the program. It does not
-start with `NODE_DEBUG` set, because Node would then log the secrets. The same launcher starts any
+something unexpected, it prints one line naming the step and does not start the program. Neither script
+starts with `NODE_DEBUG` or `NODE_OPTIONS` set, which could log or expose the secrets. The same launcher starts any
 other program with another variable: only the arguments change.
 
 **Any agent or process running as you on that computer can read the secret**: it can ask the Keychain

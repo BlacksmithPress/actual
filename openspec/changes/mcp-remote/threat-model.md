@@ -93,7 +93,7 @@ Rotating the signing key does not revoke API tokens. A call admitted before a re
 
 1. **The service account token may have leaked, or the Mac is lost:** Ken revokes the service account in 1Password; every launch using it then fails closed.
 2. **Rotate what its Environment held:** for an API token, mint a new one for the same `token:` client, put it in the Environment, restart the client, take the old token's id from `list` and `revoke` only that id (above); check the new token answers and the other entries remain.
-3. **Routine rotation:** a new service account token with the same access, the Keychain item's value replaced, then the old token revoked; running programs keep the secret they started with.
+3. **Routine rotation:** a new service account token with the same access, copied and stored over the old value with the Keychain helper (`fork/scripts/keychain-put.mjs`, same service and account), then the old token revoked; running programs keep the secret they started with.
 
 ## What the deployment slice must add to LOCKDOWN
 
