@@ -56,6 +56,12 @@ Scope: the hosted entry of the fork's MCP server (`mcp-remote`) on staging and, 
 | 32 | Another agent or process running as Ken on the Mac reads the production token (Kiro Crew's configuration, a running bridge's environment) and calls the connector directly | None in this change: `deniedMcpServers` only stops an accidental start of `actual-production-bridge` in sessions under this repository; agents run as Ken without a sandbox. The grant limits what the token can do (reads by default) | **Accepted by Ken or no production token is configured** (design Decisions for Ken 1): every agent on the Mac can read production, and write what the grant allows, while the token is configured |
 | 33 | The token is captured by an interceptor (`NODE_TLS_REJECT_UNAUTHORIZED=0` inherited from a dev shell, a hostile network, a proxy) | The bridge exits at start when certificate checks are off for a non-loopback target, verifies TLS against the target host, and uses a proxy only as a `CONNECT` tunnel | A compromised trust store on the Mac |
 | 34 | An agent mints a production token and the plaintext lands in its transcript | Only Ken runs `create` on `production-remote`, in his own terminal; agents may only `list` and `revoke` | An agent with root on the VPS ignoring the rule (row 18) |
+| 35 | An agent service account token (`mcp-api-tokens` Decision 14, sc-5960) is read from the login Keychain by a process running as Ken and used from another machine | The account reads only its own Environment, which holds only what its programs need (for the Paperwork bot, the bridge's API token) and never banking, VPS, Private-vault, ADMIN or deploy-approval secrets; revoking the service account stops it everywhere | The token is portable and any process running as Ken can ask `security` for it while the keychain is unlocked. Until revoked, the holder reads that Environment, so it has the API token's reach (row 32). **Accepted by Ken, 2026-11-29** |
+| 36 | The launcher leaks a secret through an argument list, a file, a log, its output or the client's configuration | Values travel only through pipes and child environments; the launcher writes nothing to stdout, only fixed stderr lines without values, and discards the other commands' output on failure; the client's configuration holds only names | None known |
+| 37 | The program, or anything it starts, inherits the service account token or another Environment variable | The launcher removes every `OP_`-prefixed variable from the program's environment and passes only the one named variable | The program's own environment still holds its secret (row 32) |
+| 38 | A failure starts the program with a stale, inherited or placeholder value | Every failed step stops the launch; the named variable is always replaced; no cache, fallback or retry | None known |
+| 39 | Starts use up the account-wide service account quota (1,000 requests a day on Ken's plan) and every launcher stops | One `op` call per start, no retry, no polling; usage shows in `op service-account ratelimit` | A client restarting a program in a loop exhausts the day's quota; launches then fail closed until it resets |
+| 40 | An agent edits the launcher in the checkout Kiro Crew runs it from | Changes go through review; the launcher reaches nothing a process running as Ken cannot already read (row 35) | A local uncommitted edit runs until the checkout is reset |
 
 ## Residual risks accepted for staging
 
@@ -82,6 +88,12 @@ The five steps above apply to the production instance unchanged and in the same 
 3. **If the Mac is lost:** revoke every token whose client lives on it, then remove those clients' grants.
 
 Rotating the signing key does not revoke API tokens. A call admitted before a revoke, a write included, completes; revocation applies to the next request. Lowering `ACTUAL_MCP_API_TOKEN_MAX_DAYS` below an entry's remaining life invalidates the whole file, which refuses every token.
+
+## Agent service account revocation (sc-5960)
+
+1. **The service account token may have leaked, or the Mac is lost:** Ken revokes the service account in 1Password; every launch using it then fails closed.
+2. **Rotate what its Environment held:** for an API token, mint a new one, put it in the Environment, restart the client, then `revoke <id>` the old one (above).
+3. **Routine rotation:** a new service account token with the same access, the Keychain item's value replaced, then the old token revoked; running programs keep the secret they started with.
 
 ## What the deployment slice must add to LOCKDOWN
 
