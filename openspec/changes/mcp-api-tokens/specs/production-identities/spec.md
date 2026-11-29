@@ -13,64 +13,130 @@ Only Ken SHALL create a production API token, in his own terminal, and its plain
 - **WHEN** an agent revokes a production token by id
 - **THEN** the token is refused on its next call, and no plaintext was shown
 
-### Requirement: Unattended agent programs read secrets through the shared launcher
-An unattended agent program on Ken's Mac that needs a secret SHALL be started by the shared launcher, which reads a 1Password service account token from one named macOS login Keychain item, reads one named variable from one named 1Password Environment with it, and starts the program with that variable in its environment. The same launcher SHALL start any program with any named variable, given only its arguments.
+### Requirement: Agent Environment secrets reach a program only through the shared launcher
+
+A program on Ken's Mac that takes a secret from an agent 1Password Environment SHALL be started by the shared launcher, which reads a service account token from one named login Keychain item, reads one named variable from one named Environment with it, and starts the program with that variable set. Today that is only `actual-mcp-bridge` in Kiro Crew's `actual-production-bridge` entry. The same launcher SHALL start any program with any named variable, given only its arguments.
+
+#### Scenario: Kiro Crew's bridge entry uses the launcher
+
+- **WHEN** Kiro Crew's `actual-production-bridge` entry is listed
+- **THEN** its command is the launcher, run from the pinned build checkout, and its configuration holds no token or `secret://` value
 
 #### Scenario: The launcher starts the program with the named secret
+
 - **GIVEN** a Keychain item holding a service account token and an Environment holding the named variable and another one
 - **WHEN** the launcher is started with that item, Environment and variable, and a program
-- **THEN** the program runs with the named variable set to the Environment's value, without the other variable, without `OP_SERVICE_ACCOUNT_TOKEN`, and with the launcher's caller's stdin, stdout and stderr
+- **THEN** the program runs with the named variable set to the Environment's value, without the other variable, and with the launcher's caller's stdin, stdout and stderr
 
 #### Scenario: The named secret replaces an inherited value
+
 - **GIVEN** the caller's environment sets the named variable to a literal `secret://` value
 - **WHEN** the launcher starts the program
 - **THEN** the program sees the Environment's value
 
 #### Scenario: Another program, another secret
+
 - **WHEN** the launcher is started with another Keychain item, Environment, variable and program
 - **THEN** that program runs with that variable, and the launcher was not edited
 
 #### Scenario: The program exits
-- **WHEN** the program exits with a code, or the launcher receives `SIGTERM` or `SIGINT`
-- **THEN** the signal is passed to the program, and the launcher exits with the program's code
+
+- **WHEN** the program exits with a code
+- **THEN** the launcher exits with the same code
+
+#### Scenario: The program ends by a signal
+
+- **WHEN** the launcher receives `SIGTERM` or `SIGINT` while the program runs, and the program ends by that signal
+- **THEN** the signal was passed to the program, and the launcher exits with 128 plus the signal number
+
+#### Scenario: A signal before the program starts
+
+- **WHEN** the launcher receives `SIGTERM` or `SIGINT` before the program has started
+- **THEN** the program is not started, and the launcher exits with 128 plus the signal number
 
 ### Requirement: The launcher keeps secrets out of sight
-The secret and the service account token SHALL never appear in an argument list, a client configuration, a file, a log or the launcher's output, and the launcher SHALL write nothing to stdout. The program SHALL NOT inherit the service account token, any other `OP_`-prefixed variable, or any other variable of the Environment.
+
+The secret and the service account token SHALL never appear in an argument list, a client configuration, a file, a log or the launcher's output, and the launcher SHALL write nothing to stdout. The program SHALL NOT inherit any `OP_`-prefixed variable or any other variable of the Environment. The Keychain and 1Password helpers SHALL get an allowlisted environment with no inherited `OP_` variable, and their stdout and stderr SHALL always be piped, never passed through.
 
 #### Scenario: No secret in arguments or output
+
 - **WHEN** the launcher runs, successfully or not
 - **THEN** neither the secret nor the service account token appears in any process's argument list, in the launcher's stdout or stderr, or in a file it writes
 
 #### Scenario: The program inherits no service account token
+
 - **GIVEN** the caller's environment sets `OP_SERVICE_ACCOUNT_TOKEN`
 - **WHEN** the launcher starts the program
 - **THEN** the program's environment has no `OP_`-prefixed variable
 
+#### Scenario: The helpers ignore inherited 1Password settings
+
+- **GIVEN** the caller's environment sets `OP_CONNECT_HOST`, `OP_CONNECT_TOKEN` and `OP_DEBUG`
+- **WHEN** the launcher runs the 1Password CLI and the Keychain command
+- **THEN** neither sees any of them, the CLI sees only the service account token from the Keychain item, and nothing either writes reaches the launcher's stdout or stderr
+
 ### Requirement: The launcher fails closed
-The launcher SHALL NOT start the program when the Keychain item is missing or unreadable, when the 1Password CLI is missing or fails (a refused service account, an unknown Environment, a rate limit), when its output does not parse, or when the named variable is absent or empty. It SHALL write one fixed line to stderr naming the step that failed, and never a value or the other commands' output, exit non-zero, and use no fallback: no inherited value, cached copy, second source or retry.
+
+The launcher SHALL NOT start the program when the Keychain item is missing or unreadable, when the 1Password CLI is missing or fails, when a helper exceeds its time bound, when the output does not parse, or when the named variable is absent or empty. It SHALL write one fixed stderr line naming the failed step, never a value or exception text, exit non-zero, and use no fallback or retry.
 
 #### Scenario: Missing Keychain item
+
 - **WHEN** the named Keychain item does not exist
 - **THEN** the launcher says the Keychain item could not be read, exits non-zero, and the program is not started
 
+#### Scenario: The 1Password CLI is missing
+
+- **WHEN** no `op` command can be run
+- **THEN** the launcher says the 1Password CLI could not be run, exits non-zero, and the program is not started
+
 #### Scenario: Refused service account
+
 - **WHEN** the 1Password CLI exits non-zero
-- **THEN** the launcher says the Environment could not be read and gives the exit code, exits non-zero, and the program is not started
+- **THEN** the launcher says the Environment could not be read and gives the exit code, exits non-zero, the program is not started, and the CLI was run once
+
+#### Scenario: A helper hangs
+
+- **WHEN** the Keychain command or the 1Password CLI has not finished within its time bound
+- **THEN** the launcher stops it, says which step timed out, exits non-zero, and the program is not started
+
+#### Scenario: Output that does not parse
+
+- **GIVEN** the 1Password CLI prints malformed JSON containing a sentinel value
+- **WHEN** the launcher runs
+- **THEN** it says the output could not be read, the sentinel appears nowhere in its stderr or stdout, it exits non-zero, and the program is not started
 
 #### Scenario: Missing secret
+
 - **WHEN** the Environment has no variable of that name, or it is empty
 - **THEN** the launcher names the missing variable, exits non-zero, and the program is not started, even if the caller's environment set that variable
 
 ### Requirement: An agent service account reads only its own Environment
-Each agent service account SHALL have read-only access to exactly one 1Password Environment and to no vault. That Environment SHALL hold only what its programs need, and never a banking credential, VPS or SSH access, an item from Ken's Private vault, the assistant's production credential, an ADMIN credential, or anything that can approve or run a production deploy.
+
+Each agent service account SHALL have read-only access to exactly one 1Password Environment, no vault and no permission to create vaults. That Environment SHALL hold only what its programs need, and never a banking credential, VPS or SSH access, a Private-vault item, the assistant's production credential, an ADMIN credential, or anything that can approve or run a production deploy.
 
 #### Scenario: The Paperwork service account's reach
+
 - **WHEN** the inventory lists what the Paperwork bot's service account can access
 - **THEN** it finds read access to its own Environment only, and that Environment holds no banking, VPS, Private-vault, ADMIN or deploy-approval secret
 
 #### Scenario: A leaked service account token is revoked
+
 - **WHEN** Ken revokes the service account in 1Password
 - **THEN** the next launch fails closed, and the secrets its Environment held are rotated
+
+### Requirement: The Paperwork bot has its own service account, made by Ken
+
+The Paperwork bot SHALL have its own Environment and service account, separate from the "Actual Agents" Environment; Kiro Crew's regular chats use the same one, because they share its single server entry. Only Ken SHALL create service accounts, their tokens, their Keychain items and the Environments' values, and no value SHALL be handed to an agent.
+
+#### Scenario: Both kinds of Kiro Crew session use the launcher
+
+- **WHEN** a Paperwork worker session and a regular chat each start `actual-production-bridge` with nobody at the keyboard
+- **THEN** both start it through the launcher with the Paperwork bot's service account, and `get_sync_status` answers
+
+#### Scenario: No value is handed to an agent
+
+- **WHEN** an agent prepares Ken's setup steps
+- **THEN** the steps have Ken enter the service account token and the API token himself, the Keychain value prompted rather than typed on a command line, and no value reaches the agent
 
 ## MODIFIED Requirements
 
@@ -88,7 +154,7 @@ The assistant SHALL reach production only through the hosted connector (the prod
 
 
 ### Requirement: One rule for where the credential lives
-The assistant's production credential SHALL have one record and one deployed copy: a 1Password item in a vault named "Ken Assistant" that only Ken's interactive 1Password reads (no service account, no CLI integration, no copy on the Mac's disk or in a keychain), and a root-owned mode 0400 file on the production host mounted into the hosted connector's container. The "Actual Agents" Environment SHALL hold staging credentials only, and no production credential of the assistant or of an ADMIN. A production API token for the hosted connector (`mcp-remote`) is not the assistant's credential: its plaintext SHALL exist only in the secret store of the client it was created for (such as the Kiro Crew vault), that client's user-level configuration file (mode 0600, outside every repository and every cloud-synced or backed-up folder), or a 1Password Environment read only by that client's read-only agent service account (see "Unattended agent programs read secrets through the shared launcher"), and optionally an item in the "Ken Assistant" vault. It SHALL never be in the "Actual Agents" Environment, a repository, an agent session's settings or transcript, or the server. The rule of no service account applies to the assistant's credential only.
+The assistant's production credential SHALL have one record and one deployed copy: a 1Password item in a vault named "Ken Assistant" that only Ken's interactive 1Password reads (no service account, no CLI integration, no copy on the Mac's disk or in a keychain), and a root-owned mode 0400 file on the production host mounted into the hosted connector's container. The "Actual Agents" Environment SHALL hold staging credentials only, and no production credential of the assistant or of an ADMIN. A production API token for the hosted connector (`mcp-remote`) is not the assistant's credential: its plaintext SHALL exist only in the secret store of the client it was created for (such as the Kiro Crew vault), that client's user-level configuration file (mode 0600, outside every repository and every cloud-synced or backed-up folder), or a 1Password Environment read only by that client's read-only agent service account (see "Agent Environment secrets reach a program only through the shared launcher"), and optionally an item in the "Ken Assistant" vault. It SHALL never be in the "Actual Agents" Environment, a repository, an agent session's settings or transcript, or the server. The rule of no service account applies to the assistant's credential only.
 
 #### Scenario: Agents cannot read the production credential
 - **WHEN** a development agent session lists the "Actual Agents" Environment and its own environment
@@ -123,14 +189,3 @@ Development agent sessions SHALL run without Ken's claude.ai connectors and with
 #### Scenario: A fresh agent session lists no production tools
 - **WHEN** a development agent session starts and lists its tools
 - **THEN** it lists no production connector, no `actual-production` or `actual-production-bridge` entry
-
-### Requirement: The Paperwork bot has its own service account, made by Ken
-The Paperwork bot SHALL have its own Environment and service account, separate from the "Actual Agents" Environment; Kiro Crew's regular chats use the same one, because they share its single server entry. Only Ken SHALL create service accounts, their tokens, their Keychain items and the Environments' values; no agent sees them.
-
-#### Scenario: Both kinds of Kiro Crew session use the launcher
-- **WHEN** a Paperwork worker session and a regular chat each start `actual-production-bridge` with nobody at the keyboard
-- **THEN** both start it through the launcher with the Paperwork bot's service account, and `get_sync_status` answers
-
-#### Scenario: Agents never see the values
-- **WHEN** an agent prepares Ken's setup steps
-- **THEN** the steps have Ken enter the service account token and the API token himself, the Keychain value prompted rather than typed on a command line, and no value reaches the agent
