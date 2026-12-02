@@ -40,12 +40,21 @@ Kiro Crew's `actual-production-bridge` entry SHALL start the bridge with `agent-
 
 ### Requirement: What the agent mirror may hold
 
-The agent mirror SHALL be read only through a service account with read-only access to the mirror vault. It SHALL NOT hold the assistant's production session token or an ADMIN credential. Only Ken SHALL mint the API token, save it in its tagged item and sync the mirror; no value SHALL be handed to an agent.
+The agent mirror SHALL be read only through a service account with read-only access to the mirror vault. It SHALL NOT hold a banking credential, VPS or SSH access, anything that can approve or run a production deploy, the assistant's production session token or an ADMIN credential: Ken SHALL leave those untagged, and no agent SHALL ask him to tag one.
 
 #### Scenario: The mirror's reach
 
 - **WHEN** the inventory lists what the mirror's service account can access and what the mirror holds
-- **THEN** it finds read access to the mirror vault only, and no assistant session token or ADMIN credential among the copies
+- **THEN** it finds read access to the mirror vault only, and no banking credential, VPS or SSH access, deploy-approval item, assistant session token or ADMIN credential among the copies
+
+#### Scenario: An agent needs an excluded credential
+
+- **WHEN** an agent's task needs a banking, VPS, SSH or deploy-approval credential
+- **THEN** it does not ask Ken to tag it, and reports that the task needs Ken instead
+
+### Requirement: Only Ken puts the API token in the mirror
+
+Only Ken SHALL mint the API token, save it in its tagged item and sync the mirror; no value SHALL be handed to an agent.
 
 #### Scenario: No value is handed to an agent
 
