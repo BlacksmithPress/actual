@@ -32,7 +32,7 @@ jobs:
   # Built on Linux because macOS runner minutes are expensive. It keeps the test
   # hooks, so it is only ever used here.
   storage-perf-www:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -60,7 +60,7 @@ jobs:
           if-no-files-found: error
 
   storage-perf-gate:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     needs: storage-perf-www
     runs-on: macos-26
     timeout-minutes: 20
@@ -97,7 +97,7 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
 
   fork-mac-native:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: macos-26
     timeout-minutes: 20
     steps:

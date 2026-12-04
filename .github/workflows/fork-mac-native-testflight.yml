@@ -64,7 +64,7 @@ env:
 jobs:
   # No signing secrets: it only decides whether the build may go ahead.
   gate:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

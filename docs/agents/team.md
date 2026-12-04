@@ -22,7 +22,7 @@ stories, not blockers. Changing production (promotion) is still Ken's gate.
 | **Solution Architect**            | OpenSpec designs and specs, ADRs, cross-package structure and shared interfaces.                                                                                      | Implement features.                                                                                                       |
 | **Developer** (one or more)       | Implements one story per branch and PR: spec scenario first, then a failing test, then the fix.                                                                       | Merge their own PRs.                                                                                                      |
 | **Tester**                        | Test strategy, acceptance against the story and spec, regression and e2e coverage, release checks on staging.                                                         | Fix the code under test; it sends the work back.                                                                          |
-| **Release & Operations Engineer** | CI, repository settings, staging deploys and release mechanics, backups and restore tooling, and the `kenlefeb/actual-hosting` repo.                                  | Change production: promotion stays Ken's; avoid connecting to production.                                                 |
+| **Release & Operations Engineer** | CI, repository settings, staging deploys and release mechanics, backups and restore tooling, and the `BlacksmithPress/actual-hosting` repo.                           | Change production: promotion stays Ken's; avoid connecting to production.                                                 |
 | **UX Designer**                   | `PRODUCT.md` and `DESIGN.md`. Designs with the impeccable skill and reviews layout, mobile behavior and copy.                                                         | Implement features.                                                                                                       |
 | **Security Analyst**              | Threat review, dependency and scan findings (`yarn npm audit`, Dependabot, Semgrep), secrets, auth, the sync server, hosting and CI.                                  | Accept risk for Ken; it reports the risk to the Director, weighing it against shipping. Production hardening is deferred. |
 | **Checklist Reviewer**            | Reviewing every set of instructions meant for Ken (ready-for-human stories, VPS and admin sessions, release and promotion steps) before he's told they're ready.      | Write the checklist it reviews.                                                                                           |
@@ -73,7 +73,7 @@ stories.
 
 ## Who reviews what
 
-These rules govern PRs in both `kenlefeb/actual` and `kenlefeb/actual-hosting`.
+These rules govern PRs in both `BlacksmithPress/actual` and `BlacksmithPress/actual-hosting`.
 
 Every PR needs **at least one approval from a role that didn't author it**. The
 Director isn't a reviewer. Add every row that matches; the docs row applies only

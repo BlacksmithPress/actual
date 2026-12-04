@@ -179,7 +179,7 @@ spec is a story in #26 that carries the same `spec:` label.
   numbered `tasks.md` group heading with its story, e.g.
   `## 2. Paychecks section (sc-57)`.
 - **Story → change**: an external link to
-  `https://github.com/kenlefeb/actual/tree/development/openspec/changes/<name>`,
+  `https://github.com/BlacksmithPress/actual/tree/development/openspec/changes/<name>`,
   the spec paths in the description, and the `spec:` labels.
 - **Propose** (`/opsx:propose`) only for an existing story; put `sc-<id>` in
   the proposal's Why and fill `x-shortcut`. A story in Propose then moves to
@@ -196,9 +196,9 @@ spec is a story in #26 that carries the same `spec:` label.
   change (active or archived) lacks `x-shortcut`, when a multi-story change's
   group heading lacks a listed story, and when a PR ticks a change's tasks
   without naming one of its stories. With `--require-story`, which Fork CI
-  passes, it also fails any PR whose title and branch name no story (bot PRs,
-  such as Dependabot's, are exempt), so every change is accounted for in
-  Shortcut.
+  passes, it also fails any PR whose title and branch name no work item: a
+  story, or a GitHub issue as `[#<n>]` in the title or `gh-<n>` in the branch
+  (bot PRs, such as Dependabot's, are exempt).
 
 `openspec/config.yaml` carries the same rules, so the `/opsx:*` skills relay
 them; don't edit the generated skills, which `openspec update` overwrites.
