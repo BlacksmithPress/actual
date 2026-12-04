@@ -95,33 +95,68 @@ actual-hosting deploy scripts, but the Security Analyst must still approve them.
 If the author is itself a required role (say, the Architect writes a spec),
 another required role, or a second agent in the same role, approves instead.
 
+## GitHub identity
+
+Each role acts on GitHub as its own GitHub App bot (Ken, 2026-12-04), never as
+Ken. The script names are `director`, `product-owner`, `architect`,
+`developer`, `tester`, `release-ops`, `ux-designer`, `security-analyst` and
+`reviewer` (the Checklist Reviewer); the bot is `blacksmithpress-<name>[bot]`.
+All Directors share `director` and sign their comments with their own name
+(for example "Penny").
+
+Load the token in the same shell call as the `gh` or `git` commands that use
+it, and stop if it failed. A failed load prints nothing, and `gh` then falls
+back to Ken's login without a warning:
+
+```bash
+eval "$(~/.agents/bsp-gh-token.sh <name> <repo> --env)"; [ -n "$GH_TOKEN" ] || { echo TOKEN-FAILED; exit 1; }
+```
+
+- Environment variables don't carry over between tool calls, so load it in
+  every call. Retry once on failure, then stop and tell the Director.
+- A token works for one repo (`actual`, `actual-hosting`, …) for one hour. A
+  command that reads another repo needs that repo's token.
+- The `eval` also sets the git author and committer, so commits made after it
+  are the bot's.
+- Push with the token, not the `origin` remote, which authenticates as Ken:
+  `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/BlacksmithPress/<repo>.git <branch>`.
+- The GitHub MCP tools are signed in as Ken. Use `gh` after the `eval` for
+  anything that writes to GitHub.
+- Never write the token to a file, log, commit or comment, never borrow
+  another role's token, and never fall back to Ken's login when a permission
+  is missing: stop and tell the Director which permission and why. No bot can
+  push changes under `.github/workflows/`; say so in the issue and ask Ken.
+- `gh api user` fails for a bot token (HTTP 403). Check the identity with
+  `~/.agents/bsp-gh-token.sh <name> <repo> --check`.
+
+Labels hand out work: `agent:<name>` on an issue assigns it to that role (one
+`agent:*` label at a time). The role adds `agent:working` when it picks the
+issue up and removes it when it opens the PR or hands the issue back.
+
 ## How to approve
 
-All agents push through Ken's GitHub account, and GitHub won't let an account
-approve its own PR. So reviews are PR comments in this exact form:
+Reviewers submit a real PR review from their own identity:
 
-- `🤖 **Approved** — <Role>`, followed by what was checked.
-- `🤖 **Changes requested** — <Role>`, followed by numbered findings. Each
+- `gh pr review <n> --approve --body "🤖 <what was checked>"`
+- `gh pr review <n> --request-changes --body "🤖 <numbered findings>"`. Each
   finding names the file and line and gives a concrete failing case.
 
-Posting a review comment is the only thing the Product Owner does on GitHub.
+GitHub shows which role reviewed and refuses an approval from the PR's own
+author. A review counts only when:
 
-On a shared account the role in a comment is only a claim, so a review counts
-only when:
+- the reviewer's role is a required role for the PR (see the table above), and
+  the reviewer's report to the Director gives the review's URL;
+- the reviewer isn't the session that authored the PR (a second session in the
+  author's role uses the same bot, so GitHub can't stop it; the Director does).
 
-- the Director sent that reviewer the PR, and the reviewer's report to the
-  Director gives the comment's URL;
-- the reviewer isn't the session that authored the PR;
-- the comment was never edited. A new finding or verdict goes in a new comment.
-
-A PR is approved when every required role has a counted `Approved` comment
-later than its latest `Changes requested`, and no commits were pushed after the
-approval except merges of `development`.
+A PR is approved when every required role has an approving review later than
+its latest request for changes, and no commits were pushed after the approval
+except merges of `development`. The Product Owner reviews the same way, and
+does nothing else on GitHub.
 
 An approval also completes the story's "Code review" task. The reviewer ticks
-it, as the owner of that task, and comments on the story with the approval
-comment's URL. Every agent uses one Shortcut user, so that link is what shows
-the review wasn't the author's.
+it, as the owner of that task, and comments on the story with the review's
+URL. Every agent uses one Shortcut user, so that link is what shows the review wasn't the author's.
 
 A story with several PRs (say, a spec PR and then an implementation PR) has its
 "Code review" task ticked by the reviewer of the PR that finishes the story's

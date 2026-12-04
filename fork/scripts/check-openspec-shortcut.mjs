@@ -9,7 +9,8 @@
 // With --base (pull requests): a PR that ticks tasks of an active change must
 // name one of that change's stories in its title (PR_TITLE) or branch
 // (PR_HEAD_REF). --require-story also fails any PR that names no work item at
-// all, except PRs opened by bots (PR_AUTHOR ending in `[bot]`). A work item is
+// all, except PRs opened by outside bots such as Dependabot (PR_AUTHOR ending in
+// `[bot]`); the team's own `blacksmithpress-*[bot]` roles still need one. A work item is
 // a Shortcut story (sc-<id>) or a GitHub issue ([#<n>] in the title, gh-<n> in
 // the branch).
 import { execFileSync } from 'node:child_process';
@@ -127,6 +128,11 @@ export function changesWithTickedTasks(diffText) {
   );
 }
 
+// Dependabot and similar bots name no story; the team's role bots must.
+function isOutsideBot(author) {
+  return !!author?.endsWith('[bot]') && !author.startsWith('blacksmithpress-');
+}
+
 // Errors for a pull request, given the stories each changed change names.
 export function checkPullRequest({
   title,
@@ -139,7 +145,7 @@ export function checkPullRequest({
   const named = [...storyIds(title), ...storyIds(headRef)];
   const errors = [];
   const namesWorkItem = named.length > 0 || issueIds(title, headRef).length > 0;
-  if (requireStory && !namesWorkItem && !author?.endsWith('[bot]')) {
+  if (requireStory && !namesWorkItem && !isOutsideBot(author)) {
     errors.push(
       'pull request names no work item: end the title with [sc-<id>] or [#<n>] (a GitHub issue), or use a branch containing sc-<id> or gh-<n>',
     );

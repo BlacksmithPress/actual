@@ -706,7 +706,7 @@ and say so in your reply instead of guessing.
 - Checklist: every story follows the story template and checklist in
   `docs/agents/issue-tracker.md`. Complete each step's task when you finish it
   and set yourself as its owner, so the record shows who did it. Complete
-  "Code review" only as a non-author reviewer whose counted `Approved` comment
+  "Code review" only as a non-author reviewer whose counted approving review
   is posted (see `docs/agents/team.md`).
 - Branches: use the story's Shortcut branch name (it contains `sc-<id>`) when
   you choose the branch name. When the branch name is given to you, end the PR
