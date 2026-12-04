@@ -41,16 +41,6 @@ case "$cmd" in
     esac ;;
 esac
 
-# Never create GitHub issues from the shell — filing an issue is a human
-# decision (.github/agents/pr-and-commit-rules.md). Requires `gh` as a whole
-# token followed by "issue create", matching the real CLI form
-# (`gh [flags] issue create …`); like the git checks below this is best-effort,
-# not evasion-proof (a hand-rolled `gh api` call is out of scope).
-case " $cmd " in
-  *" gh "*"issue create"*)
-    block "Blocked: agents must not create GitHub issues — filing an issue is a human decision (.github/agents/pr-and-commit-rules.md). Share the proposed issue title and body with the user instead." ;;
-esac
-
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.
 # `rg "git config" AGENTS.md` — aren't falsely blocked.
