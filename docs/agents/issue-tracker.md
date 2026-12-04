@@ -123,7 +123,7 @@ description changed to start with `n/a:` and the reason, for example
 - Agents act through the Shortcut account the connector is signed in as, so a
   task owned by that account was done by an agent.
 - "Code review" is completed by a reviewer that isn't the author, once its
-  counted `Approved` comment is posted (`docs/agents/team.md`). The reviewer may
+  counted approving review is posted (`docs/agents/team.md`). The reviewer may
   be an agent role (Ken, 2026-10-29) or Ken himself. "Self-review" is the
   author's, agent or person.
 - Before moving a story to Done, every task is complete; an unfinished one

@@ -134,12 +134,17 @@ await test('checkPullRequest: rejects ticked tasks without one of the change sto
   assert.match(errors[0], /ticks tasks of paycheck-planning-ux/);
 });
 
-await test('checkPullRequest: requires a story only when asked, and never from bots', () => {
+await test('checkPullRequest: requires a story only when asked, and never from outside bots', () => {
   assert.deepEqual(checkPullRequest(pr()), []);
   assert.equal(checkPullRequest(pr({ requireStory: true })).length, 1);
   assert.deepEqual(
     checkPullRequest(pr({ requireStory: true, author: 'dependabot[bot]' })),
     [],
+  );
+  const teamBot = 'blacksmithpress-developer[bot]';
+  assert.equal(
+    checkPullRequest(pr({ requireStory: true, author: teamBot })).length,
+    1,
   );
 });
 

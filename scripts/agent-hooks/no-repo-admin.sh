@@ -55,7 +55,7 @@ is_admin_path() {
       for c; do [ "$c" = protection ] && return 0; done ;;
     actions)
       case "${5:-}" in secrets | variables | permissions) return 0 ;; esac
-      # Approving a deployment is Ken's production gate (sc-2437); agents share his identity.
+      # Approving a deployment is Ken's production gate (sc-2437), whatever identity an agent holds.
       [ "${5:-}" = runs ] && case "${7:-}" in pending_deployments | deployment_protection_rule | approve) return 0 ;; esac ;;
     dependabot) [ "${5:-}" = secrets ] && return 0 ;;
   esac
