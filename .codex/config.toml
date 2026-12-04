@@ -62,17 +62,6 @@ command = '"$(git rev-parse --show-toplevel)/scripts/agent-hooks/format-edited-f
 type = "command"
 command = '"$(git rev-parse --show-toplevel)/scripts/agent-hooks/prefer-one-component.sh"'
 
-# Block creating GitHub issues — filing an issue is a human decision. The guard
-# reads tool_input.method and only lets issue_write calls whose method is
-# "update" through (exit 2 blocks everything else). `gh issue create` from the
-# shell is blocked by the git guard above.
-[[hooks.PreToolUse]]
-matcher = "^mcp__github__issue_write$"
-[[hooks.PreToolUse.hooks]]
-type = "command"
-command = '"$(git rev-parse --show-toplevel)/scripts/agent-hooks/no-issue-create.sh"'
-statusMessage = "Checking GitHub issue call is not a create"
-
 # Require GitHub comments, reviews and issues to be prefixed with the robot emoji
 # 🤖. Matches the github MCP comment/review/issue writers below (add_issue_comment,
 # issue_write, …); the guard reads tool_input.body and, for issues,
