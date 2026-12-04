@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   swift-tests:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: macos-26
     timeout-minutes: 15
     steps:

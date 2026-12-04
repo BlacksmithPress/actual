@@ -98,8 +98,8 @@ prompt injection.
 This covers goal 3 on GitHub, where it matters most.
 
 Ken registers one GitHub App per role (`kenlefeb-actual-developer`,
-`kenlefeb-actual-tester`, …) and installs each one on `kenlefeb/actual` and
-`kenlefeb/actual-hosting` with only the permissions that role needs. Each App's
+`kenlefeb-actual-tester`, …) and installs each one on `BlacksmithPress/actual` and
+`BlacksmithPress/actual-hosting` with only the permissions that role needs. Each App's
 private key would be stored in a 1Password Environment (or a Private-vault item Ken
 opens), never in a vault agents can read.
 

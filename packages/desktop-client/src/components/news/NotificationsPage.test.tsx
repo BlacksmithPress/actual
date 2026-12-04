@@ -131,7 +131,7 @@ describe('NotificationsPage', () => {
       {
         ...releaseEntry,
         id: 'fork-release-26.10.1-alpha.1',
-        url: 'https://github.com/kenlefeb/actual/blob/development/fork/release-notes/26.10.1-alpha.1.md',
+        url: 'https://github.com/BlacksmithPress/actual/blob/development/fork/release-notes/26.10.1-alpha.1.md',
       },
       releaseEntry,
     ];
@@ -141,7 +141,7 @@ describe('NotificationsPage', () => {
       screen.getByRole('link', { name: 'View release notes on GitHub' }),
     ).toHaveAttribute(
       'href',
-      'https://github.com/kenlefeb/actual/blob/development/fork/release-notes/26.10.1-alpha.1.md',
+      'https://github.com/BlacksmithPress/actual/blob/development/fork/release-notes/26.10.1-alpha.1.md',
     );
     // Upstream's release keeps its label
     expect(

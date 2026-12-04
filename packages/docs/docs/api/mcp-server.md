@@ -100,4 +100,4 @@ The write entry keeps its own copy of the budget (`<env>-writes` and `<env>-writ
 
 Without `--writes` the server starts the engine read-only (`init({ readOnly: true })`), so a sync never posts schedules, reconciles paychecks or uploads the budget, and sends nothing to the server. It still pulls the server's changes. The `--writes` entry runs the engine as the app does.
 
-For the full list of tools and settings, see the [package README](https://github.com/kenlefeb/actual/blob/development/packages/mcp/README.md).
+For the full list of tools and settings, see the [package README](https://github.com/BlacksmithPress/actual/blob/development/packages/mcp/README.md).

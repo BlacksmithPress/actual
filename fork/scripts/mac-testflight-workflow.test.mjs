@@ -25,7 +25,7 @@ void test('Mac TestFlight: only a manual dispatch starts it', () => {
 });
 
 void test('Mac TestFlight: runs only in the fork, from the development branch', () => {
-  assert.match(CODE, /github\.repository == 'kenlefeb\/actual'/);
+  assert.match(CODE, /github\.repository == 'BlacksmithPress\/actual'/);
   assert.match(CODE, /refs\/heads\/development/);
 });
 

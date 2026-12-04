@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO_URL = 'https://github.com/kenlefeb/actual/blob/development';
+const REPO_URL = 'https://github.com/BlacksmithPress/actual/blob/development';
 const NOTES_PATH = 'fork/release-notes';
 
 const MONTHS = [

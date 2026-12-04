@@ -45,7 +45,7 @@ env:
 
 jobs:
   testflight:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: macos-26
     # Includes up to 45 minutes waiting for Apple to process the build.
     timeout-minutes: 90

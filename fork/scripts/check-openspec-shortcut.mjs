@@ -8,8 +8,10 @@
 //
 // With --base (pull requests): a PR that ticks tasks of an active change must
 // name one of that change's stories in its title (PR_TITLE) or branch
-// (PR_HEAD_REF). --require-story also fails any PR that names no story at all,
-// except PRs opened by bots (PR_AUTHOR ending in `[bot]`).
+// (PR_HEAD_REF). --require-story also fails any PR that names no work item at
+// all, except PRs opened by bots (PR_AUTHOR ending in `[bot]`). A work item is
+// a Shortcut story (sc-<id>) or a GitHub issue ([#<n>] in the title, gh-<n> in
+// the branch).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +23,13 @@ export function storyIds(text) {
   return [...(text ?? '').matchAll(/\bsc-(\d+)\b/gi)].map(match =>
     Number(match[1]),
   );
+}
+
+export function issueIds(title, headRef) {
+  return [
+    ...(title ?? '').matchAll(/\[(?:[\w.-]+\/[\w.-]+)?#(\d+)\]/g),
+    ...(headRef ?? '').matchAll(/\bgh-(\d+)\b/gi),
+  ].map(match => Number(match[1]));
 }
 
 // Reads the `x-shortcut` block of a `.openspec.yaml`. Only the shape this
@@ -129,9 +138,10 @@ export function checkPullRequest({
 }) {
   const named = [...storyIds(title), ...storyIds(headRef)];
   const errors = [];
-  if (requireStory && named.length === 0 && !author?.endsWith('[bot]')) {
+  const namesWorkItem = named.length > 0 || issueIds(title, headRef).length > 0;
+  if (requireStory && !namesWorkItem && !author?.endsWith('[bot]')) {
     errors.push(
-      'pull request names no Shortcut story: end the title with [sc-<id>] or use a branch containing sc-<id>',
+      'pull request names no work item: end the title with [sc-<id>] or [#<n>] (a GitHub issue), or use a branch containing sc-<id> or gh-<n>',
     );
   }
   for (const name of tickedChanges) {

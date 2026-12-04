@@ -744,6 +744,6 @@ never copy one into the other (details in `docs/agents/issue-tracker.md`):
   deferred item it lists.
 - `yarn check:openspec-shortcut` (run by Fork CI) fails when a change has no
   stories, a group heading lacks one, a PR ticks a change's tasks without
-  naming one of its stories, or a PR names no story at all in its title
-  (`[sc-<id>]`) or branch (`sc-<id>`). File a story first, even for a release
-  or a small fix.
+  naming one of its stories, or a PR names no work item at all in its title
+  (`[sc-<id>]` or a GitHub issue `[#<n>]`) or branch (`sc-<id>` or `gh-<n>`).
+  File a story or issue first, even for a release or a small fix.
