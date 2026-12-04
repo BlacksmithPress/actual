@@ -179,7 +179,7 @@ spec is a story in #26 that carries the same `spec:` label.
   numbered `tasks.md` group heading with its story, e.g.
   `## 2. Paychecks section (sc-57)`.
 - **Story → change**: an external link to
-  `https://github.com/kenlefeb/actual/tree/development/openspec/changes/<name>`,
+  `https://github.com/BlacksmithPress/actual/tree/development/openspec/changes/<name>`,
   the spec paths in the description, and the `spec:` labels.
 - **Propose** (`/opsx:propose`) only for an existing story; put `sc-<id>` in
   the proposal's Why and fill `x-shortcut`. A story in Propose then moves to

@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   fork-ios-simulator:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: macos-26
     # A cold runner spends minutes on the first simulator boot, the web build and the build
     timeout-minutes: 70

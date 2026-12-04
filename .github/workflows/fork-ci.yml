@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -43,7 +43,7 @@ jobs:
   # Links between OpenSpec changes and Shortcut stories
   # (docs/agents/issue-tracker.md). Needs only Node, so it skips the setup.
   openspec-shortcut:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -71,7 +71,7 @@ jobs:
   # The repo-admin agent hook blocks and allows what sc-696 says. Needs only
   # jq (preinstalled on GitHub-hosted runners) and the checkout.
   agent-hooks:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -83,7 +83,7 @@ jobs:
   # Every server handler and API export maps to an MCP tool or a skip with a
   # reason (sc-1570). Needs only Node and the checkout.
   mcp-coverage:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -95,7 +95,7 @@ jobs:
   # Swift code never opens the budget database (sc-3584, ADR 11). Needs only
   # Node and the checkout.
   native-swift:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -107,7 +107,7 @@ jobs:
   # The eight release packages share one version (sc-1573). Needs only Node and
   # the checkout.
   package-versions:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -123,7 +123,7 @@ jobs:
   # desktop e2e tests that need a sync server (sign-out.test.ts, sc-2915),
   # since upstream's e2e workflow never runs in the fork.
   mobile-e2e:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -176,7 +176,7 @@ jobs:
   # so this is a separate job. `yarn vrt` sets VRT=true, which turns on
   # toMatchThemeScreenshots. Same docs-only skip as mobile-e2e.
   mobile-vrt:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:

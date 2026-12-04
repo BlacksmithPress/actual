@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   report:
-    if: github.repository == 'kenlefeb/actual'
+    if: github.repository == 'BlacksmithPress/actual'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
