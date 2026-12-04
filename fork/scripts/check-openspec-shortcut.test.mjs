@@ -143,6 +143,23 @@ await test('checkPullRequest: requires a story only when asked, and never from b
   );
 });
 
+await test('checkPullRequest: a GitHub issue also names the work item', () => {
+  const required = { requireStory: true };
+  assert.deepEqual(
+    checkPullRequest(pr({ ...required, title: '[AI] fix it [#541]' })),
+    [],
+  );
+  assert.deepEqual(
+    checkPullRequest(pr({ ...required, headRef: 'refine/gh-541-fix' })),
+    [],
+  );
+  assert.equal(
+    checkPullRequest(pr({ ...required, title: '[AI] fix #541' })).length,
+    1,
+  );
+  assert.match(checkPullRequest(pr(required))[0], /\[#<n>\]/);
+});
+
 await test('repository: links every OpenSpec change to Shortcut', () => {
   assert.deepEqual(check({ root: repoRoot }), []);
 });
