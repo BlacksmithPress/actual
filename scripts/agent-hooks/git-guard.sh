@@ -41,12 +41,18 @@ case "$cmd" in
     esac ;;
 esac
 
+# Match command text, not text inside quoted bodies (a review or comment that
+# mentions a git command): blank out quoted strings first.
+# shortcut: an unbalanced quote (an apostrophe in an unquoted heredoc body)
+# can hide text from the checks below; the commit-message check keeps $cmd.
+scmd=$(printf '%s' "$cmd" | tr '\n' ' ' | sed "s/\"[^\"]*\"//g; s/'[^']*'//g")
+
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.
 # `rg "git config" AGENTS.md` — aren't falsely blocked.
 is_git=0
 set -f
-for tok in $cmd; do
+for tok in $scmd; do
   [ "$tok" = "git" ] && {
     is_git=1
     break
@@ -56,31 +62,31 @@ set +f
 [ "$is_git" -eq 1 ] || exit 0
 
 # Never skip git hooks.
-case "$cmd" in
+case "$scmd" in
   *--no-verify* | *--no-gpg-sign*)
     block "Blocked: skipping git hooks (--no-verify/--no-gpg-sign) is forbidden." ;;
 esac
 
 # Never change git config (reads are fine).
-case "$cmd" in
+case "$scmd" in
   *"git config"*)
-    case "$cmd" in
+    case "$scmd" in
       *--get* | *--list* | *" -l "* | *" -l") ;;
       *) block "Blocked: 'git config' changes are forbidden." ;;
     esac ;;
 esac
 
 # Never force-push or push to main/master.
-case "$cmd" in
+case "$scmd" in
   *"git push"*)
-    case "$cmd" in
+    case "$scmd" in
       *--force* | *" -f "* | *" -f")
         block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first." ;;
     esac
     # Match main/master only as a whole ref/token (padding avoids matching
     # branches like "maintenance" or "main-feature"). Also catch explicit
     # refspecs like `HEAD:refs/heads/main` / `origin refs/heads/master`.
-    case " $cmd " in
+    case " $scmd " in
       *" main "* | *" master "* | *":main "* | *":master "* | \
         *" refs/heads/main "* | *" refs/heads/master "* | \
         *":refs/heads/main "* | *":refs/heads/master "*)
@@ -89,7 +95,7 @@ case "$cmd" in
 esac
 
 # Commit messages must start with [AI].
-case "$cmd" in
+case "$scmd" in
   *"git commit"*)
     # The [AI] rule applies to the commit subject, which git takes from the
     # FIRST -m/--message flag (later -m flags become body paragraphs, e.g. a

@@ -3,8 +3,9 @@
 # wired next to git-guard.sh for Claude (PreToolUse[Bash]), Codex
 # (PreToolUse[^Bash$]) and Cursor (beforeShellExecution via guard-shell.sh).
 #
-# Agents run `gh` as Ken, an admin on both repos, so a mistaken or
-# prompt-injected command could rewrite branch protection or repo settings.
+# Without a bot token (docs/agents/team.md) `gh` acts as Ken, an admin on both
+# repos, so a mistaken or prompt-injected command could rewrite branch
+# protection or repo settings.
 # Blocked (exit 2 + stderr feeds the reason back to the agent):
 #   - `gh api` writes (-X/--method PUT|PATCH|POST|DELETE, or any -f/-F/--field/
 #     --raw-field/--input, which make gh send a POST) to repo settings, branch

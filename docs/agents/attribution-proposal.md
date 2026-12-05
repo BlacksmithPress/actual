@@ -1,6 +1,7 @@
 # Proposal: telling agents apart from each other and from Ken
 
-Draft, 2026-10-30. Not adopted yet. Fork-only.
+Superseded: bot identities are in use now (see `team.md`). Kept for the
+reasoning. Drafted 2026-10-30. Fork-only.
 
 ## The problem
 
