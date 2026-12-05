@@ -42,10 +42,11 @@ case "$cmd" in
 esac
 
 # Match command text, not text inside quoted bodies (a review or comment that
-# mentions a git command): blank out quoted strings first.
+# mentions a git command): blank out quoted strings that contain whitespace.
+# A quoted single word (a flag such as "--force") stays visible.
 # shortcut: an unbalanced quote (an apostrophe in an unquoted heredoc body)
 # can hide text from the checks below; the commit-message check keeps $cmd.
-scmd=$(printf '%s' "$cmd" | tr '\n' ' ' | sed "s/\"[^\"]*\"//g; s/'[^']*'//g")
+scmd=$(printf '%s' "$cmd" | tr '\n' ' ' | sed "s/\"[^\"]*[[:space:]][^\"]*\"//g; s/'[^']*[[:space:]][^']*'//g")
 
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.

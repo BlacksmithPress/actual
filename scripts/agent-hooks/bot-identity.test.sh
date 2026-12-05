@@ -40,5 +40,10 @@ t $g 2 'force push still blocked' 'git push -f origin br'
 t $g 2 'no-verify still blocked' 'git commit --no-verify -m "[AI] x"'
 t $g 2 'commit without [AI]' 'git commit -m "fix thing"'
 t $g 0 'commit with [AI]' 'git commit -m "[AI] fix thing"'
+t $g 2 'quoted flag after -m' 'git commit -m "[AI] x" "--no-verify"'
+t $g 2 'quoted flag before -m' 'git commit "--no-verify" -m "[AI] x"'
+t $g 2 'double-quoted --force' 'git push "--force" origin br'
+t $g 2 'single-quoted --force' "git push '--force' origin br"
+t $g 0 'quoted body mentioning the flag' 'gh pr comment 5 -b "never use --no-verify here"'
 
 exit "$fail"
