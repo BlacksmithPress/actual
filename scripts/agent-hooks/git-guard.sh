@@ -41,12 +41,48 @@ case "$cmd" in
     esac ;;
 esac
 
+# Drop heredoc bodies: they are data, not commands, and an apostrophe in one
+# would pair with a later quote below and hide real flags (#551). A `<<` only
+# starts a heredoc outside quotes; `<<<` is a here-string.
+# shortcut: a `<<` inside "$(...)" is not recognised, so that body stays and
+# is blanked with its quoted string; a real shell parser would fix that.
+nobody=$(printf '%s\n' "$cmd" | awk -v sq="'" -v dq='"' '
+  function scan(line,   i, n, c, rest, d) {
+    n = length(line)
+    for (i = 1; i <= n; i++) {
+      c = substr(line, i, 1)
+      if (q == sq) { if (c == sq) q = ""; continue }
+      if (c == "\\") { i++; continue }
+      if (q == dq) { if (c == dq) q = ""; continue }
+      if (c == sq || c == dq) { q = c; continue }
+      if (substr(line, i, 3) == "<<<") { i += 2; continue }
+      if (substr(line, i, 2) != "<<") continue
+      rest = substr(line, i + 2); i++
+      tabs = substr(rest, 1, 1) == "-"
+      if (tabs) rest = substr(rest, 2)
+      sub(/^[ \t]+/, "", rest)
+      if (!match(rest, /^[^ \t;&|<>()]+/)) continue
+      d = substr(rest, 1, RLENGTH)
+      gsub(/[\\"'"'"']/, "", d)
+      delim[++nd] = d; strip[nd] = tabs
+    }
+  }
+  {
+    if (h < nd) {
+      line = $0
+      if (strip[h + 1]) sub(/^\t+/, "", line)
+      if (line == delim[h + 1]) h++
+      next
+    }
+    print
+    scan($0)
+  }')
+
 # Match command text, not text inside quoted bodies (a review or comment that
 # mentions a git command): blank out quoted strings that contain whitespace.
-# A quoted single word (a flag such as "--force") stays visible.
-# shortcut: an unbalanced quote (an apostrophe in an unquoted heredoc body)
-# can hide text from the checks below; the commit-message check keeps $cmd.
-scmd=$(printf '%s' "$cmd" | tr '\n' ' ' | sed "s/\"[^\"]*[[:space:]][^\"]*\"//g; s/'[^']*[[:space:]][^']*'//g")
+# A quoted single word (a flag such as "--force") stays visible. The
+# commit-message check below keeps $cmd.
+scmd=$(printf '%s' "$nobody" | tr '\n' ' ' | sed "s/\"[^\"]*[[:space:]][^\"]*\"//g; s/'[^']*[[:space:]][^']*'//g")
 
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.

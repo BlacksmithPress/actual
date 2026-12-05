@@ -46,4 +46,29 @@ t $g 2 'double-quoted --force' 'git push "--force" origin br'
 t $g 2 'single-quoted --force' "git push '--force' origin br"
 t $g 0 'quoted body mentioning the flag' 'gh pr comment 5 -b "never use --no-verify here"'
 
+# #551: an apostrophe in a heredoc body must not pair with a later quote.
+t $g 2 'heredoc apostrophe cannot hide --force' "cat > n.txt <<EOF
+it's done
+EOF
+git push --force origin br 'a b'"
+t $g 2 'heredoc apostrophe cannot hide git config' "cat > n.txt <<-EOF
+	it's done
+	EOF
+git config user.name 'a b'"
+t $g 0 'heredoc body mentioning git push --force' "cat > n.txt <<'EOF'
+git push --force origin br
+EOF"
+t $g 2 'quoted << is not a heredoc' 'gh pr comment 5 -b "use cat <<EOF"
+git push -f origin br'
+t $g 2 'here-string is not a heredoc' 'cat <<< x
+git push -f origin br'
+t $g 0 'commit heredoc with apostrophe' "git commit -m \"\$(cat <<'EOF'
+[AI] it's fixed
+EOF
+)\""
+t $g 2 'commit heredoc without [AI]' "git commit -m \"\$(cat <<'EOF'
+it's fixed
+EOF
+)\""
+
 exit "$fail"
