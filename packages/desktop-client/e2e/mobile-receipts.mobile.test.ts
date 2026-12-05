@@ -24,8 +24,6 @@ test('mobile note retains document boundaries and opens a receipt without enteri
     const item = page
       .getByRole('option')
       .filter({ hasText: 'Synthetic Mixed Purchase' });
-    await expect(page.getByTestId('transactions-balance')).toHaveText('901.00');
-    await item.click();
     const note =
       'MOBILE RECEIPT CHECK\nPAPERWORK:synthetic-id\nhttps://example.com/receipt.pdf';
     // Each Notes slot is the formatted group, or the textbox while editing
@@ -33,6 +31,20 @@ test('mobile note retains document boundaries and opens a receipt without enteri
       'textarea[aria-label="Notes"], [role="group"][aria-label="Notes"]',
     );
     const notes = noteFields.last();
+    // The list shifts while it (re)loads: a loading row comes and goes above
+    // it, and a save finishes after the editor has gone back. A tap in that
+    // window ends off the row and opens nothing, so tap until the editor opens.
+    const openItem = async () => {
+      await expect(notes).toBeHidden();
+      await expect(async () => {
+        if (!(await notes.isVisible())) {
+          await item.click({ timeout: 2_000 });
+        }
+        await expect(notes).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+    };
+    await expect(page.getByTestId('transactions-balance')).toHaveText('901.00');
+    await openItem();
     const leaveField = () =>
       page.getByRole('heading', { name: 'Split', exact: true }).click();
     const editNote = async (field: typeof notes, value: string) => {
@@ -62,7 +74,7 @@ test('mobile note retains document boundaries and opens a receipt without enteri
     await page
       .getByRole('button', { name: 'Save changes', exact: true })
       .click();
-    await item.click();
+    await openItem();
     await expectNoteValue(notes, note);
     await expect(noteFields.nth(0)).toHaveText('Groceries #Alex #Sam');
     await expect(noteFields.nth(1)).toHaveText('Software #Alex #Jordan');
@@ -71,7 +83,7 @@ test('mobile note retains document boundaries and opens a receipt without enteri
     await page
       .getByRole('button', { name: 'Save changes', exact: true })
       .click();
-    await item.click();
+    await openItem();
     await expectNoteValue(notes, note);
     await expect(noteFields.nth(0)).toHaveText('Groceries #Alex #Sam');
     await expectNoteValue(noteFields.nth(1), softwareNote);
@@ -87,7 +99,7 @@ test('mobile note retains document boundaries and opens a receipt without enteri
     await expect(opened).toHaveURL('https://example.com/receipt.pdf');
     expect(page.url()).toBe(listURL);
     await opened.close();
-    await item.click();
+    await openItem();
     await expectNoteValue(notes, note);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 900 });
