@@ -45,7 +45,7 @@ esac
 # repo-admin writes. Fail closed: deny on a block (exit 2) AND on any
 # unexpected guard failure.
 payload=$(printf '{"tool_input":{"command":%s}}' "$(jq -n --arg c "$cmd" '$c')")
-for guard in git-guard no-repo-admin; do
+for guard in git-guard no-repo-admin bot-identity; do
   status=0
   err=$(printf '%s' "$payload" | "$ROOT/scripts/agent-hooks/$guard.sh" 2>&1) || status=$?
   case "$status" in

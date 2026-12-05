@@ -43,6 +43,10 @@ statusMessage = "Checking shell command against repo policy"
 type = "command"
 command = '"$(git rev-parse --show-toplevel)/scripts/agent-hooks/no-repo-admin.sh"'
 statusMessage = "Checking shell command is not a repo-admin write"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = '"$(git rev-parse --show-toplevel)/scripts/agent-hooks/bot-identity.sh"'
+statusMessage = "Checking GitHub writes use a bot identity"
 
 # Block creating a new file that contains // @ts-strict-ignore.
 [[hooks.PreToolUse]]

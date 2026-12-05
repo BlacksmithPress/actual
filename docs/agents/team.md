@@ -109,9 +109,11 @@ it, and stop if it failed. A failed load prints nothing, and `gh` then falls
 back to Ken's login without a warning:
 
 ```bash
-eval "$(~/.agents/bsp-gh-token.sh <name> <repo> --env)"; [ -n "$GH_TOKEN" ] || { echo TOKEN-FAILED; exit 1; }
+unset GH_TOKEN GITHUB_TOKEN; eval "$(~/.agents/bsp-gh-token.sh <name> <repo> --env)"; [ -n "$GH_TOKEN" ] || { echo TOKEN-FAILED; exit 1; }
 ```
 
+- The `unset` comes first so that a token inherited from the shell can't pass
+  the check when the load fails.
 - Environment variables don't carry over between tool calls, so load it in
   every call. Retry once on failure, then stop and tell the Director.
 - A token works for one repo (`actual`, `actual-hosting`, …) for one hour. A
@@ -155,8 +157,10 @@ except merges of `development`. The Product Owner reviews the same way, and
 does nothing else on GitHub.
 
 An approval also completes the story's "Code review" task. The reviewer ticks
-it, as the owner of that task, and comments on the story with the review's
-URL. Every agent uses one Shortcut user, so that link is what shows the review wasn't the author's.
+it, as the owner of that task. The reviewer bot can't write to issues or
+stories, so the Director comments on the story with the review's URL. Every
+agent uses one Shortcut user, so that link is what shows the review wasn't the
+author's.
 
 A story with several PRs (say, a spec PR and then an implementation PR) has its
 "Code review" task ticked by the reviewer of the PR that finishes the story's
