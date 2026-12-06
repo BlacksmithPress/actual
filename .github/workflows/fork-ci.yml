@@ -79,6 +79,10 @@ jobs:
           persist-credentials: false
       - name: Test the repo-admin hook
         run: sh scripts/agent-hooks/no-repo-admin.test.sh
+      - name: Test the bot-identity hook
+        run: sh scripts/agent-hooks/bot-identity.test.sh
+      - name: Test the git-guard hook
+        run: sh scripts/agent-hooks/git-guard.test.sh
 
   # Every server handler and API export maps to an MCP tool or a skip with a
   # reason (sc-1570). Needs only Node and the checkout.
