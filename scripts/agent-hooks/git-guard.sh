@@ -47,7 +47,7 @@ esac
 # quotes, comments and heredocs together, so an apostrophe in a heredoc body or
 # a comment cannot pair with a later quote and hide a flag (#551). Fail closed:
 # when the parse is ambiguous (an unbalanced quote, an unterminated heredoc, a
-# `<<` without a plain-word delimiter, inside (( )), [[ ]] or double quotes, or
+# `<<` without a plain-word delimiter, inside (( )), [ ] or double quotes, or
 # a line continuation before a heredoc body) awk exits 3 and
 # the checks below match the raw command instead. The commit-message check
 # below keeps $cmd.
@@ -69,8 +69,9 @@ scmd=$(printf '%s\n' "$cmd" | awk -v sq="'" -v dq='"' '
       if (c == "#" && index(" \t;&|()", p)) { out = out substr(line, i); return }
       p = c
       two = substr(line, i, 2)
-      if (two == "((" || two == "[[") { depth++; out = out two; i++; continue }
-      if ((two == "))" || two == "]]") && depth) { depth--; out = out two; i++; continue }
+      # Arithmetic (( )) or $[ ], and tests [ ] or [[ ]]: no heredoc inside.
+      if (two == "((" || c == "[") { depth++; out = out c; continue }
+      if ((two == "))" || c == "]") && depth) { depth--; out = out c; continue }
       if (substr(line, i, 3) == "<<<") { out = out "<<<"; i += 2; continue }
       if (two != "<<") { out = out c; continue }
       if (depth) fail()

@@ -19,6 +19,9 @@ git push --force origin br'
 t 2 'arithmetic shift with a matching line' 'echo $((1<<2))
 git push --force origin br
 2'
+t 2 'old-style $[ ] arithmetic shift' 'echo $[1<<2]
+git push --force origin br
+2'
 t 2 '<< in a comment is not a heredoc' 'echo hi # <<EOF
 git push --force origin br
 EOF'
