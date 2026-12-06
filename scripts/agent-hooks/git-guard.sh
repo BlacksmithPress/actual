@@ -41,30 +41,49 @@ case "$cmd" in
     esac ;;
 esac
 
-# Drop heredoc bodies: they are data, not commands, and an apostrophe in one
-# would pair with a later quote below and hide real flags (#551). A `<<` only
-# starts a heredoc outside quotes; `<<<` is a here-string.
-# shortcut: a `<<` inside "$(...)" is not recognised, so that body stays and
-# is blanked with its quoted string; a real shell parser would fix that.
-nobody=$(printf '%s\n' "$cmd" | awk -v sq="'" -v dq='"' '
-  function scan(line,   i, n, c, rest, d) {
-    n = length(line)
+# Match command text, not data: drop heredoc bodies and quoted strings that
+# contain whitespace (a review or comment that mentions a git command). A
+# quoted single word (a flag such as "--force") stays visible. One pass tracks
+# quotes, comments and heredocs together, so an apostrophe in a heredoc body or
+# a comment cannot pair with a later quote and hide a flag (#551). Fail closed:
+# when the parse is ambiguous (an unbalanced quote, an unterminated heredoc, a
+# `<<` without a plain-word delimiter, inside (( )), [[ ]] or double quotes, or
+# a line continuation before a heredoc body) awk exits 3 and
+# the checks below match the raw command instead. The commit-message check
+# below keeps $cmd.
+scmd=$(printf '%s\n' "$cmd" | awk -v sq="'" -v dq='"' '
+  function fail() { bad = 1; exit 3 }
+  function emit(s) { if (q == "") out = out s; else buf = buf s }
+  # A span holding $( or a backtick runs commands, so it stays visible.
+  function close_q() { if (buf !~ /[ \t\n]/ || buf ~ /\$\(|`/) out = out buf; q = "" }
+  function scan(line,   i, n, c, p, rest, d, tabs) {
+    n = length(line); p = " "; cont = 0
     for (i = 1; i <= n; i++) {
       c = substr(line, i, 1)
-      if (q == sq) { if (c == sq) q = ""; continue }
-      if (c == "\\") { i++; continue }
-      if (q == dq) { if (c == dq) q = ""; continue }
-      if (c == sq || c == dq) { q = c; continue }
-      if (substr(line, i, 3) == "<<<") { i += 2; continue }
-      if (substr(line, i, 2) != "<<") continue
-      rest = substr(line, i + 2); i++
+      if (q == sq) { buf = buf c; if (c == sq) close_q(); continue }
+      if (c == "\\") { emit(substr(line, i, 2)); if (i++ == n) cont = 1; continue }
+      # A heredoc inside "$(...)" is not tracked: its body could pair quotes.
+      if (q == dq) { if (substr(line, i, 2) == "<<") fail(); buf = buf c; if (c == dq) close_q(); continue }
+      if (c == sq || c == dq) { q = c; buf = c; p = c; continue }
+      # A word-start # begins a comment: keep its text visible, parse nothing.
+      if (c == "#" && index(" \t;&|()", p)) { out = out substr(line, i); return }
+      p = c
+      two = substr(line, i, 2)
+      if (two == "((" || two == "[[") { depth++; out = out two; i++; continue }
+      if ((two == "))" || two == "]]") && depth) { depth--; out = out two; i++; continue }
+      if (substr(line, i, 3) == "<<<") { out = out "<<<"; i += 2; continue }
+      if (two != "<<") { out = out c; continue }
+      if (depth) fail()
+      rest = substr(line, i + 2)
       tabs = substr(rest, 1, 1) == "-"
       if (tabs) rest = substr(rest, 2)
       sub(/^[ \t]+/, "", rest)
-      if (!match(rest, /^[^ \t;&|<>()]+/)) continue
+      if (!match(rest, /^[^ \t;&|<>()]+/)) fail()
       d = substr(rest, 1, RLENGTH)
       gsub(/[\\"'"'"']/, "", d)
+      if (d !~ /^[A-Za-z0-9_]+$/) fail()
       delim[++nd] = d; strip[nd] = tabs
+      out = out two; i++
     }
   }
   {
@@ -74,22 +93,20 @@ nobody=$(printf '%s\n' "$cmd" | awk -v sq="'" -v dq='"' '
       if (line == delim[h + 1]) h++
       next
     }
-    print
     scan($0)
-  }')
-
-# Match command text, not text inside quoted bodies (a review or comment that
-# mentions a git command): blank out quoted strings that contain whitespace.
-# A quoted single word (a flag such as "--force") stays visible. The
-# commit-message check below keeps $cmd.
-scmd=$(printf '%s' "$nobody" | tr '\n' ' ' | sed "s/\"[^\"]*[[:space:]][^\"]*\"//g; s/'[^']*[[:space:]][^']*'//g")
+    if (h < nd && (q != "" || cont)) fail()
+    emit(" ")
+  }
+  END { if (bad || q != "" || h < nd) exit 3; printf "%s", out }') ||
+  scmd=$(printf '%s' "$cmd" | tr '\n' ' ')
 
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.
-# `rg "git config" AGENTS.md` — aren't falsely blocked.
+# `rg "git config" AGENTS.md` — aren't falsely blocked. Shell punctuation
+# splits tokens too, so `$(git`, `;git` and `/usr/bin/git` count.
 is_git=0
 set -f
-for tok in $scmd; do
+for tok in $(printf '%s' "$scmd" | tr -c 'A-Za-z0-9_.-' ' '); do
   [ "$tok" = "git" ] && {
     is_git=1
     break
