@@ -38,3 +38,5 @@ None. The bridge is an entry of the MCP package, specified in `mcp-server`.
 ## Archive order
 
 `mcp-remote` and `production-identities` are still active changes, so the requirements this change modifies are not yet in `openspec/specs/`. If either is still active when this change archives, this change's delta for that capability is folded into that change's spec instead, as `mcp-remote-read-write` was folded into `mcp-remote` on 2026-11-15, and noted in its proposal.
+
+At archive (2026-12-16) both `mcp-remote` and `production-identities` were still active. These two deltas were therefore folded into those changes' specs, noted in their proposals, and removed from this change. Only the `mcp-server` delta synced here.

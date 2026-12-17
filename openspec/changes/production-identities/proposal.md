@@ -25,3 +25,5 @@ The identity provider, its client registration and the hostname are named config
 - `mcp-server`: audit lines gain the acting identity (slice A). The requirement text is edited in the slice that ships it, not here.
 
 **Folded in on 2026-11-15:** `mcp-remote-read-write` (sc-2486) was archived before this change, so its edit to "The assistant reaches production only through the hosted connector" (the connector reads and writes) now lives in this change's spec.
+
+**Folded in on 2026-12-16:** `mcp-api-tokens` (sc-5757, sc-5775, sc-5960) was archived before this change. Its `production-identities` delta now lives in this change's spec: "Only Ken mints production API tokens", "Kiro Crew starts the bridge through agent-secret", "What the agent mirror may hold" and "Only Ken puts the API token in the mirror" are added, and "The assistant reaches production only through the hosted connector", "One rule for where the credential lives", "Every request is attributable to an identity" and "Agent sessions do not carry the assistant's tools" carry its API token and bridge text.
