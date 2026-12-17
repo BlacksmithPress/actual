@@ -126,15 +126,21 @@ The assistant's user SHALL have access (an owner or `user_access` row) to exactl
 - **THEN** the list omits it and the sync is refused
 
 ### Requirement: One rule for where the credential lives
-The assistant's production credential SHALL have one record and one deployed copy: a 1Password item in a vault named "Ken Assistant" that only Ken's interactive 1Password reads (no service account, no CLI integration, no copy on the Mac's disk or in a keychain), and a root-owned mode 0400 file on the production host mounted into the hosted connector's container. The "Actual Agents" Environment SHALL hold staging credentials only, and no production credential of the assistant or of an ADMIN. A production API token for the hosted connector (`mcp-remote`) is not the assistant's credential: its plaintext SHALL exist only in the secret store of the client it was created for (such as the Kiro Crew vault), that client's user-level configuration file (mode 0600, outside every repository and every cloud-synced or backed-up folder), or an item Ken tags for agents together with its read-only copy in his agent mirror (see "Kiro Crew starts the bridge through agent-secret"), and optionally an item in the "Ken Assistant" vault. It SHALL never be in the "Actual Agents" Environment, a repository, an agent session's settings or transcript, or the server. The rule of no service account applies to the assistant's credential only.
+The assistant's production credential SHALL have one record and one deployed copy: a 1Password item in a vault named "Ken Assistant" that only Ken's interactive 1Password reads (no service account, no CLI integration, no copy on the Mac's disk or in a keychain), and a root-owned mode 0400 file on the production host mounted into the hosted connector's container. The "Actual Agents" Environment SHALL hold staging credentials only, and no production credential of the assistant or of an ADMIN.
+
+#### Scenario: The host copy is the only deployed one
+- **WHEN** the checklist's inventory step lists where the assistant's token exists
+- **THEN** it finds the vault item and the container's 0400 file, and no other copy
+
+### Requirement: A production API token is not the assistant's credential
+A production API token for the hosted connector (`mcp-remote`) is not the assistant's credential. It SHALL never be in the "Actual Agents" Environment, a repository, an agent session's settings or transcript, or the server. The rule of no service account applies to the assistant's credential only.
 
 #### Scenario: Agents cannot read the production credential
 - **WHEN** a development agent session lists the "Actual Agents" Environment and its own environment
 - **THEN** neither holds a production session token, production API token, encryption key, or admin credential
 
-#### Scenario: The host copy is the only deployed one
-- **WHEN** the checklist's inventory step lists where the assistant's token exists
-- **THEN** it finds the vault item and the container's 0400 file, and no other copy
+### Requirement: Where a production API token's plaintext lives
+A production API token's plaintext SHALL exist only in the secret store of the client it was created for (such as the Kiro Crew vault), that client's user-level configuration file (mode 0600, outside every repository and every cloud-synced or backed-up folder), or an item Ken tags for agents together with its read-only copy in his agent mirror (see "Kiro Crew starts the bridge through agent-secret"), and optionally an item in the "Ken Assistant" vault.
 
 #### Scenario: Where a production API token is
 - **WHEN** the inventory lists a production API token
@@ -181,14 +187,14 @@ Development agents SHALL work against staging and synthetic data only. Productio
 - **THEN** the checklist's last step destroys the restored copy and Ken checks it off
 
 ### Requirement: Agent sessions do not carry the assistant's tools
-Development agent sessions SHALL run without Ken's claude.ai connectors and without his local Claude Desktop MCP entries for production. Where Claude Code supports it, agent sessions SHALL deny the Actual connectors by URL pattern, and the local `actual-production` and `actual-production-bridge` entries by name (a bridge configured for production SHALL use that name), with `deniedMcpServers` in the committed project settings, leaving other connectors available. The deny rule only stops an accidental start: any agent or process running as Ken on the Mac can read a configured production API token and use it, which Ken accepts explicitly before a production token is configured.
+Development agent sessions SHALL run without Ken's claude.ai connectors and without his local Claude Desktop MCP entries for production. Where Claude Code supports it, agent sessions SHALL deny the Actual connectors by URL pattern, and the local `actual-production` and `actual-production-bridge` entries by name (a bridge configured for production SHALL use that name), with `deniedMcpServers` in the committed project settings, leaving other connectors available.
 
 #### Scenario: A fresh agent session lists no production tools
 - **WHEN** a development agent session starts and lists its tools
 - **THEN** it lists no production connector, no `actual-production` or `actual-production-bridge` entry
 
 ### Requirement: Denial of the assistant's tools is verified
-Whether denying the connectors is enough SHALL be verified by listing a fresh agent session's tools. If it is not enough, agents SHALL run under a separate Anthropic account or seat.
+Whether denying the connectors is enough SHALL be verified by listing a fresh agent session's tools. If it is not enough, agents SHALL run under a separate Anthropic account or seat. The deny rule only stops an accidental start: any agent or process running as Ken on the Mac can read a configured production API token and use it, which Ken accepts explicitly before a production token is configured.
 
 #### Scenario: The denial is not enough
 - **GIVEN** a fresh agent session lists a production connector despite the denial
@@ -196,11 +202,14 @@ Whether denying the connectors is enough SHALL be verified by listing a fresh ag
 - **THEN** agents run under a separate Anthropic account or seat
 
 ### Requirement: Every request is attributable to an identity
-Every MCP audit line (attempt and outcome) and every read of a budget SHALL record the acting identity: the authenticated sync-server user id and, for the hosted entry, the OAuth subject and, when the caller used an API token, its `token_id`. The sync server SHALL log, per request that touches a budget the user id, the file id, the HTTP method, the route, the response status and the time, and never budget content or a token. Both logs SHALL be copied off the host to a place agents and the VPS cannot rewrite, kept at least 90 days.
+Every MCP audit line (attempt and outcome) and every read of a budget SHALL record the acting identity: the authenticated sync-server user id and, for the hosted entry, the OAuth subject and, when the caller used an API token, its `token_id`. Both logs SHALL be copied off the host to a place agents and the VPS cannot rewrite, kept at least 90 days.
 
 #### Scenario: An audit line names its identity
 - **WHEN** a write tool records an attempt
 - **THEN** the line carries the user id and the OAuth subject (or `local` for the stdio entry), and the `token_id` when an API token was used
+
+### Requirement: The sync server logs every request that touches a budget
+The sync server SHALL log, per request that touches a budget the user id, the file id, the HTTP method, the route, the response status and the time, and never budget content or a token.
 
 #### Scenario: The access log holds no content
 - **WHEN** the sync server serves a sync request
