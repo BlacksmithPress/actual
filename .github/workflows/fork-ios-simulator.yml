@@ -27,7 +27,8 @@ concurrency:
 jobs:
   fork-ios-simulator:
     if: github.repository == 'BlacksmithPress/actual'
-    runs-on: bitrise-runner-blacksmithpress-actual
+    # #573: stays on GitHub's macOS runner; on Bitrise (Xcode 27.3 simulator) 12 UI tests failed on accessibility queries
+    runs-on: macos-26
     # A cold runner spends minutes on the first simulator boot, the web build and the build
     timeout-minutes: 70
     env:
