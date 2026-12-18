@@ -62,7 +62,7 @@ jobs:
   storage-perf-gate:
     if: github.repository == 'BlacksmithPress/actual'
     needs: storage-perf-www
-    runs-on: macos-26
+    runs-on: bitrise-runner-blacksmithpress-actual
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -98,7 +98,7 @@ jobs:
 
   fork-mac-native:
     if: github.repository == 'BlacksmithPress/actual'
-    runs-on: macos-26
+    runs-on: bitrise-runner-blacksmithpress-actual
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
