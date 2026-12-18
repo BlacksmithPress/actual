@@ -1,13 +1,11 @@
 # Fork-only (sc-632): a mutation-testing report for the shared date and money
 # modules, plus the list of spec scenarios no test names. Report only: it
 # never fails a pull request and is not a required check. Never upstream
-# (fork/README.md).
+# (fork/README.md). The nightly run moved to a Kiro Crew job on Ken's Mac
+# (#573) to save paid Actions minutes; this keeps manual and PR runs.
 name: Fork mutation report
 
 on:
-  schedule:
-    # Nightly, 07:30 UTC. GitHub runs schedules only from the default branch.
-    - cron: '30 7 * * *'
   workflow_dispatch:
   # Only a change to the report itself runs it on a pull request
   pull_request:

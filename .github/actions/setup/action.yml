@@ -26,7 +26,8 @@ runs:
     - name: Install yarn
       run: npm install -g yarn
       shell: bash
-      if: ${{ env.ACT }}
+      # Hosted runners ship yarn; act and the Bitrise runner (only a version-manager shim) do not
+      if: ${{ env.ACT || runner.environment == 'self-hosted' }}
     - name: Get Node version
       id: get-node
       run: echo "version=$(node -v)" >> "$GITHUB_OUTPUT"

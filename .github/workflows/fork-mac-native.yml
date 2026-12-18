@@ -62,6 +62,8 @@ jobs:
   storage-perf-gate:
     if: github.repository == 'BlacksmithPress/actual'
     needs: storage-perf-www
+    # #573: stays on GitHub's macOS runner. On the Bitrise runner (Xcode 27.3) the
+    # slow-open test never loaded, so this gate can't be trusted there yet
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -98,6 +100,8 @@ jobs:
 
   fork-mac-native:
     if: github.repository == 'BlacksmithPress/actual'
+    # #573: stays on GitHub's macOS runner. The Bitrise runner's Xcode 27.3 Release
+    # build crashes at launch (SwiftUI Commands witness), which macos-26 never shows
     runs-on: macos-26
     timeout-minutes: 20
     steps:
